@@ -9,6 +9,7 @@ from app import (
     RiskLimits,
     ShockLabRequest,
     add_security_headers,
+    api_evaluate_forecast,
     api_forecast_history,
     api_market_overview,
     api_portfolio_trade,
@@ -59,6 +60,10 @@ def test_single_file_multi_agent_research_and_overview():
     assert "nifty50" in ov
     assert len(ov["watchlist"]) >= 5
     assert len(api_forecast_history("TCS.NS")["forecasts"]) >= 1
+    fc_id = data["forecast"]["forecast_id"]
+    evaluated = api_evaluate_forecast(fc_id, 4.2, 2.1)
+    assert evaluated["outcome_status"] == "evaluated"
+    assert "Outperformed" in evaluated["calibration_note"]
 
 
 def test_single_file_shock_lab_scenarios():
@@ -84,6 +89,8 @@ def test_single_file_shock_lab_scenarios():
         )
     )
     assert fake["security_event"]["security_result"] == "flagged_unverified"
+    shock_ev = [e for e in fake["updated_research"]["evidence"] if "SHOCK" in e["claim_id"]]
+    assert any(e["verification_status"] == "conflicting" for e in shock_ev)
 
     poison = api_shock_lab_run(
         ShockLabRequest(

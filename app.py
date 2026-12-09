@@ -1029,7 +1029,18 @@ def build_evidence_pool(
                 reliability_tier="high" if item.is_official else "medium",
             )
         )
+    conflict_keywords = ("fraud", "scam", "bankrupt", "defaulted", "crash", "loss-making")
+    has_positive_profit = bool(financials.periods and financials.periods[0].net_profit_cr > 0)
     for idx, sev in enumerate(security_events or [], start=1):
+        ev_status = sev.verification_status
+        ev_notes = sev.detection_reason
+        if (
+            sev.security_result == "flagged_unverified"
+            and has_positive_profit
+            and any(k in sev.original_content.lower() or k in sev.title.lower() for k in conflict_keywords)
+        ):
+            ev_status = "conflicting"
+            ev_notes = f"{sev.detection_reason} Conflicts with verified NSE/BSE positive earnings filings."
         records.append(
             EvidenceRecord(
                 claim_id=f"{nse_code}-SHOCK-{idx:02d}",
@@ -1039,9 +1050,9 @@ def build_evidence_pool(
                 supporting_passage=sev.sanitized_extract,
                 publication_date=sev.timestamp[:10],
                 reporting_period="Live Shock Lab Event",
-                verification_status=sev.verification_status,
+                verification_status=ev_status,
                 reliability_tier="high" if sev.security_result == "safe_verified" else "untrusted",
-                notes=sev.detection_reason,
+                notes=ev_notes,
             )
         )
     return records
@@ -1327,59 +1338,118 @@ def get_portfolio_state() -> PortfolioState:
     )
 
 
-def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
-    sym = req.symbol.strip().upper()
-    state, mkt, comp = get_portfolio_state(), fetch_market_data(sym), get_company_info(sym)
-    price, amt, now = mkt.current_price, round(req.allocation_amount_inr, 2), _now_iso()
-    shares, tx_id = round(amt / price, 4) if price > 0 else 0.0, f"TX-{uuid.uuid4().hex[:8].upper()}"
+def _record_tx(
+    tx_id: str,
+    symbol: str,
+    action: str,
+    amount: float,
+    price: float,
+    shares: float,
+    status: str,
+    reason: str,
+    timestamp: str,
+) -> None:
+    """Persist a simulated or blocked portfolio transaction."""
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO portfolio_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (tx_id, PORTFOLIO_ID, symbol, action, amount, price, shares, status, reason, timestamp),
+        )
 
-    def _log(act, a, s, st, rsn):
-        with get_conn() as conn:
-            conn.execute("INSERT INTO portfolio_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (tx_id, PORTFOLIO_ID, sym, act, a, price, s, st, rsn, now))
+
+def _reject_trade(
+    tx_id: str,
+    sym: str,
+    amt: float,
+    price: float,
+    shares: float,
+    reason: str,
+    now: str,
+) -> Dict[str, Any]:
+    """Log a blocked trade and return a uniform rejection payload."""
+    _record_tx(tx_id, sym, "BLOCKED", amt, price, shares, "blocked_risk_limit", reason, now)
+    return {"accepted": False, "message": reason, "portfolio": get_portfolio_state()}
+
+
+def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
+    """Execute or deterministically block a simulated paper-portfolio trade."""
+    sym = req.symbol.strip().upper()
+    state = get_portfolio_state()
+    mkt = fetch_market_data(sym)
+    comp = get_company_info(sym)
+    price = mkt.current_price
+    amt = round(req.allocation_amount_inr, 2)
+    now = _now_iso()
+    shares = round(amt / price, 4) if price > 0 else 0.0
+    tx_id = f"TX-{uuid.uuid4().hex[:8].upper()}"
 
     if req.action == "BUY":
         if amt > state.cash_inr:
-            rsn = f"Insufficient simulated cash (₹{state.cash_inr:,.2f} available)."
-            _log("BLOCKED", amt, shares, "blocked_risk_limit", rsn)
-            return {"accepted": False, "message": rsn, "portfolio": get_portfolio_state()}
+            return _reject_trade(
+                tx_id, sym, amt, price, shares,
+                f"Insufficient simulated cash (₹{state.cash_inr:,.2f} available).", now,
+            )
         existing = next((h for h in state.holdings if h.symbol == sym), None)
         new_comp_pct = (((existing.market_value if existing else 0.0) + amt) / state.total_value_inr) * 100.0
         if new_comp_pct > state.risk_limits.max_company_allocation_pct:
-            rsn = f"Blocked by company position limit: {sym} would become {new_comp_pct:.1f}% (max {state.risk_limits.max_company_allocation_pct:.1f}%)."
-            _log("BLOCKED", amt, shares, "blocked_risk_limit", rsn)
-            return {"accepted": False, "message": rsn, "portfolio": get_portfolio_state()}
+            return _reject_trade(
+                tx_id, sym, amt, price, shares,
+                f"Blocked by company position limit: {sym} would become {new_comp_pct:.1f}% "
+                f"(max {state.risk_limits.max_company_allocation_pct:.1f}%).",
+                now,
+            )
         new_sec_pct = state.sector_exposure.get(comp.sector, 0.0) + (amt / state.total_value_inr) * 100.0
         if new_sec_pct > state.risk_limits.max_sector_allocation_pct:
-            rsn = f"Blocked by sector exposure limit: {comp.sector} would become {new_sec_pct:.1f}% (max {state.risk_limits.max_sector_allocation_pct:.1f}%)."
-            _log("BLOCKED", amt, shares, "blocked_risk_limit", rsn)
-            return {"accepted": False, "message": rsn, "portfolio": get_portfolio_state()}
+            return _reject_trade(
+                tx_id, sym, amt, price, shares,
+                f"Blocked by sector exposure limit: {comp.sector} would become {new_sec_pct:.1f}% "
+                f"(max {state.risk_limits.max_sector_allocation_pct:.1f}%).",
+                now,
+            )
         with get_conn() as conn:
-            conn.execute("UPDATE portfolios SET cash_inr = ?, updated_at = ? WHERE portfolio_id = ?", (state.cash_inr - amt, now, PORTFOLIO_ID))
+            conn.execute(
+                "UPDATE portfolios SET cash_inr = ?, updated_at = ? WHERE portfolio_id = ?",
+                (state.cash_inr - amt, now, PORTFOLIO_ID),
+            )
             if existing:
                 tot_s = existing.shares + shares
-                conn.execute("UPDATE portfolio_holdings SET shares = ?, avg_price = ?, updated_at = ? WHERE portfolio_id = ? AND symbol = ?", (tot_s, ((existing.shares * existing.avg_price) + amt) / tot_s, now, PORTFOLIO_ID, sym))
+                new_avg = ((existing.shares * existing.avg_price) + amt) / tot_s
+                conn.execute(
+                    "UPDATE portfolio_holdings SET shares = ?, avg_price = ?, updated_at = ? WHERE portfolio_id = ? AND symbol = ?",
+                    (tot_s, new_avg, now, PORTFOLIO_ID, sym),
+                )
             else:
-                conn.execute("INSERT INTO portfolio_holdings VALUES (?, ?, ?, ?, ?, ?, ?)", (PORTFOLIO_ID, sym, comp.name, comp.sector, shares, price, now))
+                conn.execute(
+                    "INSERT INTO portfolio_holdings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (PORTFOLIO_ID, sym, comp.name, comp.sector, shares, price, now),
+                )
         rsn = req.note or f"Simulated BUY {shares} shares of {sym} at ₹{price:,.2f}."
-        _log("BUY", amt, shares, "executed", rsn)
+        _record_tx(tx_id, sym, "BUY", amt, price, shares, "executed", rsn, now)
         return {"accepted": True, "message": rsn, "portfolio": get_portfolio_state()}
 
     existing = next((h for h in state.holdings if h.symbol == sym), None)
     if not existing:
-        rsn = f"No simulated holding found for {sym}."
-        _log("BLOCKED", amt, shares, "blocked_risk_limit", rsn)
-        return {"accepted": False, "message": rsn, "portfolio": get_portfolio_state()}
+        return _reject_trade(tx_id, sym, amt, price, shares, f"No simulated holding found for {sym}.", now)
     sell_val = min(amt, existing.market_value)
     sell_s = round(sell_val / price, 4) if price > 0 else existing.shares
     rem_s = round(existing.shares - sell_s, 4)
     with get_conn() as conn:
-        conn.execute("UPDATE portfolios SET cash_inr = ?, updated_at = ? WHERE portfolio_id = ?", (state.cash_inr + sell_val, now, PORTFOLIO_ID))
+        conn.execute(
+            "UPDATE portfolios SET cash_inr = ?, updated_at = ? WHERE portfolio_id = ?",
+            (state.cash_inr + sell_val, now, PORTFOLIO_ID),
+        )
         if rem_s <= 0.001:
-            conn.execute("DELETE FROM portfolio_holdings WHERE portfolio_id = ? AND symbol = ?", (PORTFOLIO_ID, sym))
+            conn.execute(
+                "DELETE FROM portfolio_holdings WHERE portfolio_id = ? AND symbol = ?",
+                (PORTFOLIO_ID, sym),
+            )
         else:
-            conn.execute("UPDATE portfolio_holdings SET shares = ?, updated_at = ? WHERE portfolio_id = ? AND symbol = ?", (rem_s, now, PORTFOLIO_ID, sym))
+            conn.execute(
+                "UPDATE portfolio_holdings SET shares = ?, updated_at = ? WHERE portfolio_id = ? AND symbol = ?",
+                (rem_s, now, PORTFOLIO_ID, sym),
+            )
     rsn = req.note or f"Simulated SELL {sell_s} shares of {sym} at ₹{price:,.2f}."
-    _log("SELL", sell_val, sell_s, "executed", rsn)
+    _record_tx(tx_id, sym, "SELL", sell_val, price, sell_s, "executed", rsn, now)
     return {"accepted": True, "message": rsn, "portfolio": get_portfolio_state()}
 
 
@@ -1776,12 +1846,15 @@ function renderPortfolio(el){
       </div>
       <div class="card"><h3 style="margin:0 0 10px">Sector Exposure</h3><div style="max-width:210px;margin:0 auto"><canvas id="secChart" role="img" aria-label="Portfolio sector exposure doughnut chart"></canvas></div></div>
     </div>
-    <div class="card"><h3 style="margin:0 0 10px">Simulated Holdings</h3>${p.holdings.length?`<table><thead><tr><th>Symbol</th><th>Shares</th><th>Value</th><th>Alloc</th><th>P&amp;L</th></tr></thead><tbody>${p.holdings.map(h=>`<tr><td><strong>${h.symbol}</strong></td><td>${h.shares}</td><td>₹${h.market_value.toLocaleString('en-IN')}</td><td>${h.allocation_pct}%</td><td class="${h.pnl_inr>=0?'green':'red'}">₹${h.pnl_inr.toLocaleString('en-IN')}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No holdings yet.</p>'}</div>`;
+    <div class="card" style="margin-bottom:18px"><h3 style="margin:0 0 10px">Simulated Holdings</h3>${p.holdings.length?`<table><caption class="sr-only">Simulated Paper Portfolio Holdings</caption><thead><tr><th scope="col">Symbol</th><th scope="col">Shares</th><th scope="col">Value</th><th scope="col">Alloc</th><th scope="col">P&amp;L</th></tr></thead><tbody>${p.holdings.map(h=>`<tr><td><strong>${esc(h.symbol)}</strong></td><td>${h.shares}</td><td>₹${h.market_value.toLocaleString('en-IN')}</td><td>${h.allocation_pct}%</td><td class="${h.pnl_inr>=0?'green':'red'}">₹${h.pnl_inr.toLocaleString('en-IN')}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No holdings yet.</p>'}</div>
+    <div class="card"><h3 style="margin:0 0 10px">Transaction &amp; Risk Guardrail Log</h3>${p.transactions.length?`<table><caption class="sr-only">Paper Portfolio Transaction Log</caption><thead><tr><th scope="col">ID</th><th scope="col">Symbol</th><th scope="col">Action</th><th scope="col">Status</th><th scope="col">Reason</th></tr></thead><tbody>${p.transactions.slice(0,10).map(t=>`<tr><td><code>${esc(t.tx_id)}</code></td><td><strong>${esc(t.symbol)}</strong></td><td>${esc(t.action)}</td><td><span class="badge ${t.status==='executed'?'bg-g':'bg-r'}">${esc(t.status)}</span></td><td class="muted">${esc(t.reason)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No transactions yet.</p>'}</div>`;
 
   window.doTrade = async ()=>{
-    const res = await api('/portfolio/trade',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:document.getElementById('tSym').value,action:document.getElementById('tAct').value,allocation_amount_inr:parseFloat(document.getElementById('tAmt').value)||0})});
-    S.portfolio = res.portfolio; render();
-    document.getElementById('pfMsg').innerHTML = `<div class="banner ${res.accepted?'b-ok':'b-err'}">${res.message}</div>`;
+    try{
+      const res = await api('/portfolio/trade',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:document.getElementById('tSym').value,action:document.getElementById('tAct').value,allocation_amount_inr:parseFloat(document.getElementById('tAmt').value)||0})});
+      S.portfolio = res.portfolio; render();
+      document.getElementById('pfMsg').innerHTML = `<div class="banner ${res.accepted?'b-ok':'b-err'}" role="alert">${esc(res.message)}</div>`;
+    }catch(err){ document.getElementById('pfMsg').innerHTML = `<div class="banner b-err" role="alert">${esc(err.message)}</div>`; }
   };
   window.saveLimits = async ()=>{
     S.portfolio = await api('/portfolio/risk-limits',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({max_company_allocation_pct:+document.getElementById('lComp').value,max_sector_allocation_pct:+document.getElementById('lSec').value,max_drawdown_pct:+document.getElementById('lDd').value})});
@@ -1815,12 +1888,14 @@ function renderShock(el){
 
   window.usePreset = (i)=>{ document.getElementById('sTitle').value=presets[i][1]; document.getElementById('sSrc').value=presets[i][2]; document.getElementById('sBody').value=presets[i][5]; };
   window.runShock = async ()=>{
-    const fi = document.getElementById('sFile').files[0];
-    let res;
-    if(fi){ const fd=new FormData(); fd.append('symbol',S.symbol); fd.append('title',document.getElementById('sTitle').value); fd.append('source_name',document.getElementById('sSrc').value); fd.append('file',fi); res=await api('/shock-lab/upload',{method:'POST',body:fd}); }
-    else { res=await api('/shock-lab/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:S.symbol,title:document.getElementById('sTitle').value,source_name:document.getElementById('sSrc').value,content:document.getElementById('sBody').value,input_type:'market_shock'})}); }
-    S.shockRes=res; S.research=res.updated_research; S.events=(await api('/security/events')).events||[];
-    document.getElementById('shockOut').innerHTML = renderShockOut(res);
+    try{
+      const fi = document.getElementById('sFile').files[0];
+      let res;
+      if(fi){ const fd=new FormData(); fd.append('symbol',S.symbol); fd.append('title',document.getElementById('sTitle').value); fd.append('source_name',document.getElementById('sSrc').value); fd.append('file',fi); res=await api('/shock-lab/upload',{method:'POST',body:fd}); }
+      else { res=await api('/shock-lab/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:S.symbol,title:document.getElementById('sTitle').value,source_name:document.getElementById('sSrc').value,content:document.getElementById('sBody').value,input_type:'market_shock'})}); }
+      S.shockRes=res; S.research=res.updated_research; S.events=(await api('/security/events')).events||[];
+      document.getElementById('shockOut').innerHTML = renderShockOut(res);
+    }catch(err){ document.getElementById('shockOut').innerHTML = `<div class="banner b-err" role="alert">${esc(err.message)}</div>`; }
   };
 }
 
@@ -1882,7 +1957,26 @@ def api_get_research(symbol: str, refresh: bool = False):
 
 @app.get("/api/forecasts/history")
 def api_forecast_history(symbol: Optional[str] = None):
+    """List stored 4-week NIFTY 50 outperformance forecasts."""
     return {"forecasts": list_forecast_history(symbol=symbol.upper() if symbol else None)}
+
+
+@app.post("/api/forecasts/{forecast_id}/evaluate")
+def api_evaluate_forecast(forecast_id: str, actual_stock_return_pct: float, actual_nifty_return_pct: float):
+    """Evaluate a stored forecast against realized 4-week stock vs NIFTY 50 returns."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT payload_json FROM forecasts WHERE forecast_id = ?", (forecast_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Forecast not found.")
+        fc = json.loads(row["payload_json"])
+        fc["outcome_status"] = "evaluated"
+        outperformed = actual_stock_return_pct > actual_nifty_return_pct
+        fc["calibration_note"] = (
+            f"Evaluated: Stock {actual_stock_return_pct:+.2f}% vs NIFTY 50 {actual_nifty_return_pct:+.2f}% "
+            f"({'Outperformed' if outperformed else 'Did not outperform'})."
+        )
+        conn.execute("UPDATE forecasts SET payload_json = ? WHERE forecast_id = ?", (json.dumps(fc), forecast_id))
+    return fc
 
 
 @app.get("/api/security/events")
