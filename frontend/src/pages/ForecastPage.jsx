@@ -1,83 +1,123 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js';
+import { Doughnut } from 'react-chartjs-2';
 import { Target, AlertCircle } from 'lucide-react';
 
+ChartJS.register(ArcElement, Tooltip, Legend);
+
 export default function ForecastPage({ research, forecastHistory }) {
+  const [driverTab, setDriverTab] = useState('positive');
+
   if (!research) return <div className="card">Select a company to view forecast.</div>;
   const { forecast } = research;
+  const prob = forecast.probability_outperform_pct;
+
+  const gaugeData = {
+    labels: ['Outperform Probability', 'Remaining Uncertainty'],
+    datasets: [
+      {
+        data: [prob, Math.max(0, 100 - prob)],
+        backgroundColor: [
+          prob >= 55 ? '#10b981' : prob <= 45 ? '#f43f5e' : '#f59e0b',
+          'rgba(31, 41, 55, 0.85)',
+        ],
+        borderWidth: 0,
+      },
+    ],
+  };
+
+  const gaugeOpts = {
+    rotation: -90,
+    circumference: 180,
+    cutout: '72%',
+    plugins: { legend: { display: false } },
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      <div className="card">
-        <div className="card-header">
-          <h2 className="card-title" style={{ fontSize: '1.2rem' }}>
-            <Target size={20} color="var(--accent)" /> 4-Week Benchmark Outperformance Forecast
-          </h2>
-          <span className={`badge ${forecast.direction.includes('Outperform') ? 'badge-green' : forecast.direction.includes('Underperform') ? 'badge-red' : 'badge-amber'}`}>
-            {forecast.direction}
-          </span>
-        </div>
+      <div className="grid-2">
+        <div className="card">
+          <div className="card-header">
+            <h2 className="card-title" style={{ fontSize: '1.15rem' }}>
+              <Target size={19} color="var(--accent)" /> 4-Week NIFTY 50 Outperformance Gauge
+            </h2>
+            <span className={`badge ${forecast.direction.includes('Outperform') ? 'badge-green' : forecast.direction.includes('Underperform') ? 'badge-red' : 'badge-amber'}`}>
+              {forecast.direction}
+            </span>
+          </div>
 
-        <div className="grid-4" style={{ marginBottom: '16px' }}>
-          <div className="card" style={{ background: 'var(--bg)' }}>
-            <div className="metric-label">Outperform Probability</div>
-            <div className="metric-value" style={{ color: 'var(--accent)' }}>
-              {forecast.probability_outperform_pct}%
-            </div>
-            <div className="muted" style={{ fontSize: '0.76rem' }}>vs {forecast.benchmark_name}</div>
-          </div>
-          <div className="card" style={{ background: 'var(--bg)' }}>
-            <div className="metric-label">Forecast Window</div>
-            <div style={{ fontWeight: 600, marginTop: '6px' }}>{forecast.timeframe}</div>
-            <div className="muted" style={{ fontSize: '0.76rem' }}>{forecast.start_date} → {forecast.end_date}</div>
-          </div>
-          <div className="card" style={{ background: 'var(--bg)' }}>
-            <div className="metric-label">Stock 4W Momentum</div>
-            <div className={`metric-value ${forecast.stock_recent_4w_return_pct >= 0 ? 'text-green' : 'text-red'}`}>
-              {forecast.stock_recent_4w_return_pct >= 0 ? '+' : ''}{forecast.stock_recent_4w_return_pct}%
+          <div style={{ maxWidth: '250px', margin: '0 auto', position: 'relative', textAlign: 'center' }}>
+            <Doughnut data={gaugeData} options={gaugeOpts} />
+            <div style={{ marginTop: '-48px', marginBottom: '16px' }}>
+              <div className="metric-value" style={{ color: 'var(--accent)', fontSize: '2rem' }}>{prob}%</div>
+              <div className="muted" style={{ fontSize: '0.76rem' }}>{forecast.start_date} → {forecast.end_date}</div>
             </div>
           </div>
-          <div className="card" style={{ background: 'var(--bg)' }}>
-            <div className="metric-label">NIFTY 50 4W Return</div>
-            <div className={`metric-value ${forecast.nifty_recent_4w_return_pct >= 0 ? 'text-green' : 'text-red'}`}>
-              {forecast.nifty_recent_4w_return_pct >= 0 ? '+' : ''}{forecast.nifty_recent_4w_return_pct}%
-            </div>
-            {forecast.backtest_directional_accuracy_pct != null && (
-              <div className="muted" style={{ fontSize: '0.75rem', marginTop: '4px' }}>
-                90D Backtest Match: {forecast.backtest_directional_accuracy_pct}% ({forecast.backtest_sample_windows} windows)
+
+          <div className="grid-2" style={{ marginTop: '8px' }}>
+            <div style={{ background: 'var(--bg)', padding: '10px', borderRadius: '8px' }}>
+              <div className="metric-label">Stock 4W Momentum</div>
+              <div className={`metric-value ${forecast.stock_recent_4w_return_pct >= 0 ? 'text-green' : 'text-red'}`} style={{ fontSize: '1.25rem' }}>
+                {forecast.stock_recent_4w_return_pct >= 0 ? '+' : ''}{forecast.stock_recent_4w_return_pct}%
               </div>
-            )}
+            </div>
+            <div style={{ background: 'var(--bg)', padding: '10px', borderRadius: '8px' }}>
+              <div className="metric-label">NIFTY 50 4W Return</div>
+              <div className={`metric-value ${forecast.nifty_recent_4w_return_pct >= 0 ? 'text-green' : 'text-red'}`} style={{ fontSize: '1.25rem' }}>
+                {forecast.nifty_recent_4w_return_pct >= 0 ? '+' : ''}{forecast.nifty_recent_4w_return_pct}%
+              </div>
+            </div>
           </div>
+          {forecast.backtest_directional_accuracy_pct != null && (
+            <div className="muted" style={{ fontSize: '0.78rem', marginTop: '10px' }}>
+              90-Day Rolling Backtest Match: <strong>{forecast.backtest_directional_accuracy_pct}%</strong> across {forecast.backtest_sample_windows} windows
+            </div>
+          )}
         </div>
 
-        <p style={{ fontSize: '0.92rem' }}><strong>Supporting Reasoning:</strong> {forecast.supporting_reasoning}</p>
-        <p className="muted" style={{ fontSize: '0.82rem' }}>
-          <strong>Outperformance Definition:</strong> {forecast.outperformance_definition}
-        </p>
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">Forecast Drivers &amp; Risks</h3>
+          </div>
+          <p style={{ fontSize: '0.88rem', marginTop: 0 }}>{forecast.supporting_reasoning}</p>
 
-        <div className="grid-3" style={{ marginTop: '14px' }}>
-          <div>
-            <h4 style={{ margin: '0 0 8px', color: 'var(--green)' }}>Positive Indicators</h4>
-            <ul className="list-clean" style={{ fontSize: '0.84rem' }}>
+          <div className="pill-group" style={{ marginBottom: '12px' }}>
+            {[
+              { id: 'positive', label: `Positive (${forecast.positive_indicators.length})` },
+              { id: 'negative', label: `Drags (${forecast.negative_indicators.length})` },
+              { id: 'risks', label: `Risks (${forecast.key_risks.length})` },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`pill-btn ${driverTab === t.id ? 'active' : ''}`}
+                onClick={() => setDriverTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {driverTab === 'positive' && (
+            <ul className="list-clean" style={{ fontSize: '0.85rem' }}>
               {forecast.positive_indicators.map((p, i) => <li key={i}>{p}</li>)}
             </ul>
-          </div>
-          <div>
-            <h4 style={{ margin: '0 0 8px', color: 'var(--amber)' }}>Negative Indicators</h4>
-            <ul className="list-clean" style={{ fontSize: '0.84rem' }}>
+          )}
+          {driverTab === 'negative' && (
+            <ul className="list-clean" style={{ fontSize: '0.85rem' }}>
               {forecast.negative_indicators.map((n, i) => <li key={i}>{n}</li>)}
             </ul>
-          </div>
-          <div>
-            <h4 style={{ margin: '0 0 8px', color: 'var(--red)' }}>Key Risks</h4>
-            <ul className="list-clean" style={{ fontSize: '0.84rem' }}>
+          )}
+          {driverTab === 'risks' && (
+            <ul className="list-clean" style={{ fontSize: '0.85rem' }}>
               {forecast.key_risks.map((r, i) => <li key={i}>{r}</li>)}
             </ul>
-          </div>
-        </div>
+          )}
 
-        <div className="warning-banner" style={{ marginTop: '16px', marginBottom: 0 }}>
-          <AlertCircle size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-          <strong>Uncertainty &amp; Calibration Disclosure:</strong> {forecast.uncertainty_disclosure} {forecast.calibration_note}
+          <div className="warning-banner" style={{ marginTop: '14px', marginBottom: 0, fontSize: '0.78rem' }}>
+            <AlertCircle size={13} style={{ verticalAlign: 'middle', marginRight: '5px' }} />
+            {forecast.uncertainty_disclosure}
+          </div>
         </div>
       </div>
 
