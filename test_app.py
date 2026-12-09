@@ -1,41 +1,64 @@
-"""Acceptance tests for single-file TrustLens AI (app.py)."""
+"""Acceptance, security, and accessibility tests for single-file TrustLens AI (app.py)."""
+
+import asyncio
+import pytest
+from fastapi import HTTPException
 
 from app import (
-    ShockLabRequest,
     PortfolioTradeRequest,
     RiskLimits,
+    ShockLabRequest,
+    add_security_headers,
+    api_forecast_history,
+    api_market_overview,
     api_portfolio_trade,
     api_run_research,
     api_search_companies,
+    api_security_events,
     api_shock_lab_run,
     api_update_risk_limits,
     get_conn,
     health_check,
     serve_ui,
+    validate_symbol,
 )
 
 
-def test_single_file_ui_and_health():
+def test_single_file_ui_and_accessibility():
     html = serve_ui()
     assert "TrustLens AI" in html
     assert "chart.umd.min.js" in html
     assert 'class="skip-link"' in html
     assert 'role="tablist"' in html
     assert 'role="main"' in html
+    assert 'role="progressbar"' in html
+    assert 'function esc(' in html
 
+
+def test_health_search_and_symbol_validation():
     h = health_check()
     assert h["status"] == "ok"
 
     s = api_search_companies("RELIANCE")
     assert any(r["symbol"] == "RELIANCE.NS" for r in s["results"])
 
+    assert validate_symbol(" reliance.ns ") == "RELIANCE.NS"
+    with pytest.raises(HTTPException) as exc:
+        validate_symbol("BAD;DROP TABLE")
+    assert exc.value.status_code == 400
 
-def test_single_file_multi_agent_research():
+
+def test_single_file_multi_agent_research_and_overview():
     data = api_run_research("TCS.NS")
     assert data["symbol"] == "TCS.NS"
     assert len(data["agents"]) == 3
     assert data["judge"]["overall_stance"] in ("Constructive", "Cautious", "Neutral / Mixed")
     assert data["forecast"]["benchmark_name"] == "NIFTY 50"
+
+    ov = api_market_overview()
+    assert "nifty50" in ov
+    assert len(ov["watchlist"]) >= 5
+    assert len(api_forecast_history("TCS.NS")["forecasts"]) >= 1
 
 
 def test_single_file_shock_lab_scenarios():
@@ -72,9 +95,10 @@ def test_single_file_shock_lab_scenarios():
         )
     )
     assert poison["security_event"]["security_result"] == "blocked_prompt_injection"
+    assert len(api_security_events("HDFCBANK.NS")["events"]) >= 3
 
 
-def test_single_file_portfolio_guardrails():
+def test_single_file_portfolio_guardrails_and_sell():
     with get_conn() as conn:
         conn.execute("DELETE FROM portfolio_holdings WHERE portfolio_id = 'default-paper-portfolio'")
         conn.execute("UPDATE portfolios SET cash_inr = 1000000.0, peak_value_inr = 1000000.0 WHERE portfolio_id = 'default-paper-portfolio'")
@@ -83,5 +107,27 @@ def test_single_file_portfolio_guardrails():
     ok = api_portfolio_trade(PortfolioTradeRequest(symbol="INFY.NS", action="BUY", allocation_amount_inr=50000.0))
     assert ok["accepted"] is True
 
+    sell_ok = api_portfolio_trade(PortfolioTradeRequest(symbol="INFY.NS", action="SELL", allocation_amount_inr=25000.0))
+    assert sell_ok["accepted"] is True
+
     blocked = api_portfolio_trade(PortfolioTradeRequest(symbol="RELIANCE.NS", action="BUY", allocation_amount_inr=250000.0))
     assert blocked["accepted"] is False
+
+
+def test_security_headers_middleware():
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    async def _check():
+        scope = {"type": "http", "method": "GET", "path": "/api/health", "headers": []}
+        req = Request(scope)
+
+        async def _next(_r):
+            return Response("ok")
+
+        resp = await add_security_headers(req, _next)
+        assert resp.headers["X-Content-Type-Options"] == "nosniff"
+        assert resp.headers["X-Frame-Options"] == "DENY"
+        assert resp.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+
+    asyncio.run(_check())
