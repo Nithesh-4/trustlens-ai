@@ -19,6 +19,9 @@ def test_single_file_ui_and_health():
     html = serve_ui()
     assert "TrustLens AI" in html
     assert "chart.umd.min.js" in html
+    assert 'class="skip-link"' in html
+    assert 'role="tablist"' in html
+    assert 'role="main"' in html
 
     h = health_check()
     assert h["status"] == "ok"

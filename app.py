@@ -1431,10 +1431,14 @@ INDEX_HTML = """<!doctype html>
   <title>TrustLens AI — Evidence-First Indian Equity Research Desk</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
-    :root{--bg:#090d16;--surface:#111827;--surface2:#161f33;--border:#1f2937;--text:#f3f4f6;--muted:#9ca3af;--accent:#38bdf8;--accent2:#818cf8;--green:#10b981;--red:#f43f5e;--amber:#f59e0b}
+    :root{--bg:#090d16;--surface:#111827;--surface2:#161f33;--border:#334155;--text:#f8fafc;--muted:#cbd5e1;--accent:#38bdf8;--accent2:#818cf8;--green:#10b981;--red:#f43f5e;--amber:#f59e0b}
     *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
-    a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
-    .topbar{background:rgba(17,24,39,.95);border-bottom:1px solid var(--border);padding:12px 24px;position:sticky;top:0;z-index:30;backdrop-filter:blur(8px)}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+    .skip-link:focus{position:fixed;left:16px;top:16px;width:auto;height:auto;padding:10px 16px;background:var(--accent);color:#090d16;font-weight:700;border-radius:8px;z-index:100}
+    *:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    a{color:var(--accent);text-decoration:underline} a:hover{opacity:.9}
+    .topbar{background:rgba(17,24,39,.96);border-bottom:1px solid var(--border);padding:12px 24px;position:sticky;top:0;z-index:30;backdrop-filter:blur(8px)}
     .topbar-inner,.nav-inner,.main{max-width:1360px;margin:0 auto}
     .topbar-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
     .brand{display:flex;align-items:center;gap:10px}
@@ -1442,26 +1446,27 @@ INDEX_HTML = """<!doctype html>
     .search-wrap{position:relative;flex:1;max-width:440px}
     .input{width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.88rem;font-family:inherit}
     .dropdown{position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-top:4px;max-height:260px;overflow-y:auto;z-index:50;display:none}
-    .drop-item{padding:10px 12px;cursor:pointer;display:flex;justify-content:space-between;border-bottom:1px solid var(--border)} .drop-item:hover{background:var(--surface2)}
+    .drop-item{width:100%;background:transparent;border:none;color:var(--text);padding:10px 12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);text-align:left;font-family:inherit} .drop-item:hover{background:var(--surface2)}
     .nav{background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;overflow-x:auto}
     .nav-inner{display:flex;gap:4px}
     .tab{background:transparent;border:none;color:var(--muted);padding:12px 15px;font-size:.86rem;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+    .tab:hover{color:var(--text)}
     .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
     .main{padding:20px 24px 48px}
-    .disclaimer{background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.25);color:#bae6fd;padding:8px 14px;border-radius:8px;font-size:.8rem;margin-bottom:18px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+    .disclaimer{background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.35);color:#e0f2fe;padding:8px 14px;border-radius:8px;font-size:.82rem;margin-bottom:18px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
     .g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px}
     .g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
     .g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
     .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px}
-    .card-click{cursor:pointer;transition:transform .15s,border-color .15s} .card-click:hover{transform:translateY(-2px);border-color:var(--accent)}
+    .card-click{cursor:pointer;transition:transform .15s,border-color .15s;text-align:left;color:var(--text);font-family:inherit;width:100%} .card-click:hover{transform:translateY(-2px);border-color:var(--accent)}
     .ch{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
-    .val{font-size:1.5rem;font-weight:700} .lbl{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-    .muted{color:var(--muted)} .green{color:var(--green)} .red{color:var(--red)}
-    .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:.74rem;font-weight:600}
-    .bg-g{background:rgba(16,185,129,.14);color:#34d399;border:1px solid rgba(16,185,129,.3)}
-    .bg-r{background:rgba(244,63,94,.14);color:#fb7185;border:1px solid rgba(244,63,94,.3)}
-    .bg-a{background:rgba(245,158,11,.14);color:#fbbf24;border:1px solid rgba(245,158,11,.3)}
-    .bg-b{background:rgba(56,189,248,.14);color:#38bdf8;border:1px solid rgba(56,189,248,.3)}
+    .val{font-size:1.5rem;font-weight:700} .lbl{display:block;font-size:.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+    .muted{color:var(--muted)} .green{color:#34d399} .red{color:#fb7185}
+    .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:.75rem;font-weight:600}
+    .bg-g{background:rgba(16,185,129,.18);color:#6ee7b7;border:1px solid rgba(16,185,129,.4)}
+    .bg-r{background:rgba(244,63,94,.18);color:#fda4af;border:1px solid rgba(244,63,94,.4)}
+    .bg-a{background:rgba(245,158,11,.18);color:#fcd34d;border:1px solid rgba(245,158,11,.4)}
+    .bg-b{background:rgba(56,189,248,.18);color:#7dd3fc;border:1px solid rgba(56,189,248,.4)}
     .btn{padding:7px 13px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:.84rem;font-weight:600;cursor:pointer}
     .btn:hover{border-color:var(--accent)} .btn-p{background:linear-gradient(135deg,#0284c7,#4f46e5);border-color:transparent;color:#fff}
     .pills{display:inline-flex;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:3px;gap:3px;flex-wrap:wrap}
@@ -1474,35 +1479,37 @@ INDEX_HTML = """<!doctype html>
     .acc{padding:11px;background:var(--bg);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
     .acc-btn{width:100%;background:none;border:none;color:var(--text);display:flex;justify-content:space-between;align-items:center;cursor:pointer;text-align:left;font-family:inherit;font-size:.88rem;font-weight:600}
     .banner{padding:10px 14px;border-radius:8px;font-size:.84rem;margin-bottom:14px}
-    .b-warn{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:#fde68a}
-    .b-err{background:rgba(244,63,94,.12);border:1px solid rgba(244,63,94,.35);color:#fecdd3}
-    .b-ok{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35);color:#a7f3d0}
+    .b-warn{background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.4);color:#fef08a}
+    .b-err{background:rgba(244,63,94,.15);border:1px solid rgba(244,63,94,.4);color:#ffe4e6}
+    .b-ok{background:rgba(16,185,129,.15);border:1px solid rgba(16,185,129,.4);color:#d1fae5}
   </style>
 </head>
 <body>
-  <header class="topbar">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <header class="topbar" role="banner">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="logo">TL</div>
-        <div><h1 style="margin:0;font-size:1.1rem">TrustLens AI</h1><p class="muted" style="margin:0;font-size:.72rem">Don't just trust the prediction. See the evidence behind it.</p></div>
+        <div class="logo" aria-hidden="true">TL</div>
+        <div><h1 style="margin:0;font-size:1.1rem">TrustLens AI</h1><p class="muted" style="margin:0;font-size:.75rem">Don't just trust the prediction. See the evidence behind it.</p></div>
       </div>
       <div class="search-wrap">
-        <input id="searchInput" class="input" placeholder="Search NSE stock (e.g. RELIANCE, TCS, HDFCBANK)..." oninput="onSearch(this.value)" />
-        <div id="searchDrop" class="dropdown"></div>
+        <label for="searchInput" class="sr-only">Search NSE company or stock symbol</label>
+        <input id="searchInput" class="input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchDrop" placeholder="Search NSE stock (e.g. RELIANCE, TCS, HDFCBANK)..." oninput="onSearch(this.value)" />
+        <div id="searchDrop" class="dropdown" role="listbox" aria-label="Company search suggestions"></div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center">
+      <div style="display:flex;gap:8px;align-items:center" aria-live="polite">
         <span id="activeBadge" class="badge bg-b">Active: RELIANCE.NS</span>
         <span id="aiBadge" class="badge bg-g">Loading...</span>
       </div>
     </div>
   </header>
-  <nav class="nav"><div class="nav-inner" id="tabs"></div></nav>
-  <main class="main">
-    <div class="disclaimer">
+  <nav class="nav" aria-label="Research Desk Sections"><div class="nav-inner" id="tabs" role="tablist"></div></nav>
+  <main id="main-content" class="main" role="main" tabindex="-1">
+    <div class="disclaimer" role="note">
       <span><strong>Paper Trading &amp; Research Disclaimer:</strong> Simulated portfolio only — no real money, no brokerage execution, no guaranteed returns.</span>
       <span class="muted">Single-File Full-Stack Desk</span>
     </div>
-    <div id="content">Loading TrustLens AI...</div>
+    <div id="content" role="tabpanel" aria-live="polite">Loading TrustLens AI...</div>
   </main>
 
 <script>
@@ -1516,15 +1523,18 @@ async function api(url, opts){ const r = await fetch('/api'+url, opts); if(!r.ok
 function clearCharts(){ S.charts.forEach(c=>c.destroy()); S.charts=[]; }
 function setTab(t){ S.tab=t; renderTabs(); render(); }
 function renderTabs(){
-  document.getElementById('tabs').innerHTML = TABS.map(([id,lbl])=>`<button class="tab ${S.tab===id?'active':''}" onclick="setTab('${id}')">${lbl}</button>`).join('');
+  document.getElementById('tabs').innerHTML = TABS.map(([id,lbl])=>`<button type="button" role="tab" aria-selected="${S.tab===id}" aria-controls="content" class="tab ${S.tab===id?'active':''}" onclick="setTab('${id}')">${lbl}</button>`).join('');
 }
 
 async function onSearch(q){
   const drop = document.getElementById('searchDrop');
-  if(!q.trim()){ drop.style.display='none'; return; }
+  const inp = document.getElementById('searchInput');
+  if(!q.trim()){ drop.style.display='none'; inp.setAttribute('aria-expanded','false'); return; }
   const res = await api('/companies/search?q='+encodeURIComponent(q));
-  drop.innerHTML = res.results.map(c=>`<div class="drop-item" onclick="selectSym('${c.symbol}')"><span><strong>${c.symbol}</strong> <span class="muted">— ${c.name}</span></span><span class="badge bg-b">${c.sector}</span></div>`).join('');
-  drop.style.display = res.results.length ? 'block' : 'none';
+  drop.innerHTML = res.results.map(c=>`<button type="button" role="option" class="drop-item" onclick="selectSym('${c.symbol}')"><span><strong>${c.symbol}</strong> <span class="muted">— ${c.name}</span></span><span class="badge bg-b">${c.sector}</span></button>`).join('');
+  const open = res.results.length > 0;
+  drop.style.display = open ? 'block' : 'none';
+  inp.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 async function selectSym(sym){
@@ -1565,20 +1575,20 @@ function renderDashboard(el){
   const n = S.overview?.nifty50, wl = S.overview?.watchlist||[], pf = S.portfolio, rec = S.overview?.recent_analyses||[];
   el.innerHTML = `
     <div class="g4" style="margin-bottom:18px">
-      <div class="card card-click" onclick="setTab('forecast')"><div class="lbl">NIFTY 50 (^NSEI)</div><div class="val">${n?'₹'+n.current_price.toLocaleString('en-IN'):'—'}</div><div class="${n&&n.change>=0?'green':'red'}" style="font-weight:600">${n?(n.change>=0?'+':'')+n.change+' ('+n.change_percent+'%)':''}</div><div class="muted" style="font-size:.74rem">${n?.freshness||''}</div></div>
-      <div class="card"><div class="lbl">Active Research</div><div class="val" style="font-size:1.25rem">${S.symbol}</div><button class="btn btn-p" style="width:100%;margin-top:10px" onclick="setTab('research')">Inspect Research →</button></div>
-      <div class="card card-click" onclick="setTab('portfolio')"><div class="lbl">Paper Portfolio</div><div class="val">${pf?'₹'+pf.total_value_inr.toLocaleString('en-IN'):'—'}</div><div class="${pf&&pf.total_pnl_inr>=0?'green':'red'}" style="font-weight:600">${pf?'P&L: ₹'+pf.total_pnl_inr.toLocaleString('en-IN'):''}</div></div>
-      <div class="card card-click" onclick="setTab('shock')"><div class="lbl">Shock Lab</div><div class="val green" style="font-size:1.25rem">Active</div><div class="muted" style="font-size:.78rem">Click to test shocks &amp; injections</div></div>
+      <button type="button" class="card card-click" onclick="setTab('forecast')"><div class="lbl">NIFTY 50 (^NSEI)</div><div class="val">${n?'₹'+n.current_price.toLocaleString('en-IN'):'—'}</div><div class="${n&&n.change>=0?'green':'red'}" style="font-weight:600">${n?(n.change>=0?'+':'')+n.change+' ('+n.change_percent+'%)':''}</div><div class="muted" style="font-size:.74rem">${n?.freshness||''}</div></button>
+      <div class="card"><div class="lbl">Active Research</div><div class="val" style="font-size:1.25rem">${S.symbol}</div><button type="button" class="btn btn-p" style="width:100%;margin-top:10px" onclick="setTab('research')">Inspect Research →</button></div>
+      <button type="button" class="card card-click" onclick="setTab('portfolio')"><div class="lbl">Paper Portfolio</div><div class="val">${pf?'₹'+pf.total_value_inr.toLocaleString('en-IN'):'—'}</div><div class="${pf&&pf.total_pnl_inr>=0?'green':'red'}" style="font-weight:600">${pf?'P&L: ₹'+pf.total_pnl_inr.toLocaleString('en-IN'):''}</div></button>
+      <button type="button" class="card card-click" onclick="setTab('shock')"><div class="lbl">Shock Lab</div><div class="val green" style="font-size:1.25rem">Active</div><div class="muted" style="font-size:.78rem">Click to test shocks &amp; injections</div></button>
     </div>
     <div class="g2" style="margin-bottom:18px">
-      <div class="card"><div class="ch"><h3 style="margin:0">Watchlist Momentum (%)</h3></div><canvas id="pulseChart"></canvas></div>
-      <div class="card"><div class="ch"><h3 style="margin:0">NSE Watchlist</h3></div>
-        <table><thead><tr><th>Symbol</th><th>Price</th><th>Change</th><th>Actions</th></tr></thead><tbody>
-        ${wl.map(w=>`<tr><td><strong>${w.symbol.replace('.NS','')}</strong></td><td>₹${w.current_price.toLocaleString('en-IN')}</td><td class="${w.change>=0?'green':'red'}">${w.change_percent>=0?'+':''}${w.change_percent}%</td><td><button class="btn" style="padding:4px 8px;font-size:.74rem" onclick="selectSym('${w.symbol}').then(()=>setTab('research'))">Chart</button> <button class="btn btn-p" style="padding:4px 8px;font-size:.74rem" onclick="selectSym('${w.symbol}').then(()=>setTab('debate'))">Debate</button></td></tr>`).join('')}
+      <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Watchlist Momentum (%)</h2></div><canvas id="pulseChart" role="img" aria-label="Watchlist daily percentage change bar chart"></canvas></div>
+      <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">NSE Watchlist</h2></div>
+        <table><caption class="sr-only">NSE Watchlist Prices and Actions</caption><thead><tr><th scope="col">Symbol</th><th scope="col">Price</th><th scope="col">Change</th><th scope="col">Actions</th></tr></thead><tbody>
+        ${wl.map(w=>`<tr><td><strong>${w.symbol.replace('.NS','')}</strong></td><td>₹${w.current_price.toLocaleString('en-IN')}</td><td class="${w.change>=0?'green':'red'}">${w.change_percent>=0?'+':''}${w.change_percent}%</td><td><button type="button" class="btn" style="padding:4px 8px;font-size:.74rem" aria-label="View chart for ${w.symbol}" onclick="selectSym('${w.symbol}').then(()=>setTab('research'))">Chart</button> <button type="button" class="btn btn-p" style="padding:4px 8px;font-size:.74rem" aria-label="View AI debate for ${w.symbol}" onclick="selectSym('${w.symbol}').then(()=>setTab('debate'))">Debate</button></td></tr>`).join('')}
         </tbody></table>
       </div>
     </div>
-    ${rec.length?`<div class="card"><h3 style="margin:0 0 12px">Recent Research Runs</h3><div class="g3">${rec.slice(0,6).map(r=>`<div class="card card-click" style="background:var(--bg);padding:12px" onclick="selectSym('${r.symbol}').then(()=>setTab('debate'))"><div style="display:flex;justify-content:space-between"><strong>${r.symbol}</strong><span class="badge ${r.overall_stance==='Constructive'?'bg-g':r.overall_stance==='Cautious'?'bg-r':'bg-a'}">${r.overall_stance}</span></div><div class="muted" style="font-size:.8rem;margin-top:6px">4W Outperform Prob: <strong>${r.probability_outperform_pct}%</strong></div></div>`).join('')}</div></div>`:''}`;
+    ${rec.length?`<div class="card"><h2 style="margin:0 0 12px;font-size:1.05rem">Recent Research Runs</h2><div class="g3">${rec.slice(0,6).map(r=>`<button type="button" class="card card-click" style="background:var(--bg);padding:12px" onclick="selectSym('${r.symbol}').then(()=>setTab('debate'))"><div style="display:flex;justify-content:space-between"><strong>${r.symbol}</strong><span class="badge ${r.overall_stance==='Constructive'?'bg-g':r.overall_stance==='Cautious'?'bg-r':'bg-a'}">${r.overall_stance}</span></div><div class="muted" style="font-size:.8rem;margin-top:6px">4W Outperform Prob: <strong>${r.probability_outperform_pct}%</strong></div></button>`).join('')}</div></div>`:''}`;
   if(wl.length){
     S.charts.push(new Chart(document.getElementById('pulseChart'), {
       type:'bar', data:{labels:wl.map(w=>w.symbol.replace('.NS','')), datasets:[{data:wl.map(w=>w.change_percent), backgroundColor:wl.map(w=>w.change_percent>=0?'rgba(16,185,129,.8)':'rgba(244,63,94,.8)'), borderRadius:6}]},
@@ -1603,21 +1613,21 @@ function renderResearch(el){
       <div><span class="badge bg-b">${m.freshness}</span> <button class="btn btn-p" onclick="loadResearch('${S.symbol}',true)">Rerun</button></div></div>
       <div class="g4">
         <div class="card" style="background:var(--bg)"><div class="lbl">Latest Price</div><div class="val">₹${m.current_price.toLocaleString('en-IN')}</div><div class="${m.change>=0?'green':'red'}">${m.change>=0?'+':''}${m.change} (${m.change_percent}%)</div></div>
-        <div class="card" style="background:var(--bg)"><div class="lbl">RSI(14) Gauge</div><div class="val" style="color:${rsiC}">${rsi}</div><div class="meter"><div class="meter-fill" style="width:${rsi}%;background:${rsiC}"></div></div></div>
-        <div class="card" style="background:var(--bg)"><div class="lbl">20D Support → Resistance</div><div style="font-weight:600;font-size:.82rem;margin-top:4px">₹${sup.toLocaleString('en-IN')} → ₹${res.toLocaleString('en-IN')}</div><div class="meter"><div class="meter-fill" style="width:${rPct}%;background:var(--accent2)"></div></div><div class="muted" style="font-size:.74rem;margin-top:4px">Trend: <strong>${t.trend}</strong></div></div>
+        <div class="card" style="background:var(--bg)"><div class="lbl">RSI(14) Gauge</div><div class="val" style="color:${rsiC}">${rsi}</div><div class="meter" role="progressbar" aria-label="RSI 14 momentum" aria-valuenow="${rsi}" aria-valuemin="0" aria-valuemax="100"><div class="meter-fill" style="width:${rsi}%;background:${rsiC}"></div></div></div>
+        <div class="card" style="background:var(--bg)"><div class="lbl">20D Support → Resistance</div><div style="font-weight:600;font-size:.82rem;margin-top:4px">₹${sup.toLocaleString('en-IN')} → ₹${res.toLocaleString('en-IN')}</div><div class="meter" role="progressbar" aria-label="20 day price range position" aria-valuenow="${Math.round(rPct)}" aria-valuemin="0" aria-valuemax="100"><div class="meter-fill" style="width:${rPct}%;background:var(--accent2)"></div></div><div class="muted" style="font-size:.74rem;margin-top:4px">Trend: <strong>${t.trend}</strong></div></div>
         <div class="card" style="background:var(--bg)"><div class="lbl">MACD &amp; Volume</div><div style="font-weight:700;margin-top:6px">MACD: ${t.macd}</div><div class="muted" style="font-size:.76rem">Signal: ${t.macd_signal} • Vol: ${t.volume_ratio}x</div></div>
       </div>
     </div>
     <div class="g2" style="margin-bottom:18px">
       <div class="card"><div class="ch"><h3 style="margin:0">Price (Line) &amp; Volume (Bar)</h3>
-        <div style="display:flex;gap:6px"><div class="pills">${[30,60,90].map(d=>`<button class="pill ${S.range===d?'active':''}" onclick="S.range=${d};render()">${d}D</button>`).join('')}</div>
-        <button class="btn ${S.sma?'btn-p':''}" style="padding:4px 9px;font-size:.75rem" onclick="S.sma=!S.sma;render()">20-DMA</button></div></div>
-        <canvas id="priceChart"></canvas></div>
-      <div class="card"><div class="ch"><h3 style="margin:0">Revenue, Profit (Bar) &amp; Margin % (Line)</h3></div><canvas id="finChart"></canvas></div>
+        <div style="display:flex;gap:6px"><div class="pills" role="group" aria-label="Chart range">${[30,60,90].map(d=>`<button type="button" class="pill ${S.range===d?'active':''}" aria-pressed="${S.range===d}" onclick="S.range=${d};render()">${d}D</button>`).join('')}</div>
+        <button type="button" class="btn ${S.sma?'btn-p':''}" aria-pressed="${S.sma}" style="padding:4px 9px;font-size:.75rem" onclick="S.sma=!S.sma;render()">20-DMA</button></div></div>
+        <canvas id="priceChart" role="img" aria-label="Stock price line and volume bar chart"></canvas></div>
+      <div class="card"><div class="ch"><h3 style="margin:0">Revenue, Profit (Bar) &amp; Margin % (Line)</h3></div><canvas id="finChart" role="img" aria-label="Quarterly revenue, net profit, and operating margin chart"></canvas></div>
     </div>
     <div class="card"><div class="ch"><h3 style="margin:0">Announcements &amp; News (${fnw.length})</h3>
-      <div class="pills">${[['all','All'],['official','Official'],['news','News']].map(([id,l])=>`<button class="pill ${S.newsFilter===id?'active':''}" onclick="S.newsFilter='${id}';render()">${l}</button>`).join('')}</div></div>
-      ${fnw.map((n,i)=>`<div class="acc"><button class="acc-btn" onclick="const e=document.getElementById('nw-${i}');e.style.display=e.style.display==='none'?'block':'none'"><span><span class="badge ${n.is_official?'bg-g':'bg-b'}">${n.source_name}</span> ${n.title}</span><span>▼</span></button><div id="nw-${i}" style="display:none;margin-top:8px;font-size:.84rem" class="muted">${n.summary} — <a href="${n.source_url}" target="_blank">Open Source</a></div></div>`).join('')}
+      <div class="pills" role="group" aria-label="Filter news">${[['all','All'],['official','Official'],['news','News']].map(([id,l])=>`<button type="button" class="pill ${S.newsFilter===id?'active':''}" aria-pressed="${S.newsFilter===id}" onclick="S.newsFilter='${id}';render()">${l}</button>`).join('')}</div></div>
+      ${fnw.map((n,i)=>`<div class="acc"><button type="button" class="acc-btn" aria-expanded="false" aria-controls="nw-${i}" onclick="const e=document.getElementById('nw-${i}');const open=e.style.display==='none';e.style.display=open?'block':'none';this.setAttribute('aria-expanded',open)"><span><span class="badge ${n.is_official?'bg-g':'bg-b'}">${n.source_name}</span> ${n.title}</span><span aria-hidden="true">▼</span></button><div id="nw-${i}" style="display:none;margin-top:8px;font-size:.84rem" class="muted">${n.summary} — <a href="${n.source_url}" target="_blank" rel="noopener noreferrer">Open Source</a></div></div>`).join('')}
     </div>`;
 
   const pds = [{type:'line',label:c.symbol+' Close (₹)',data:hist.map(p=>p.close),borderColor:'#38bdf8',backgroundColor:'rgba(56,189,248,.12)',fill:true,tension:.25,pointRadius:0,yAxisID:'y',order:1},{type:'bar',label:'Volume',data:hist.map(p=>p.volume),backgroundColor:'rgba(129,140,248,.28)',yAxisID:'y1',order:2}];
@@ -1641,12 +1651,12 @@ function renderDebate(el){
         <div class="pills" style="margin-bottom:10px">${[['stronger','Stronger'],['uncertain','Uncertain'],['risks','Risks & Rejected'],['facts','Facts vs AI']].map(([id,l])=>`<button class="pill ${S.judgeTab===id?'active':''}" onclick="S.judgeTab='${id}';render()">${l}</button>`).join('')}</div>
         <div style="font-size:.84rem">${S.judgeTab==='stronger'?j.stronger_arguments.map(x=>'• '+x).join('<br>'):S.judgeTab==='uncertain'?j.uncertain_arguments.map(x=>'• '+x).join('<br>'):S.judgeTab==='risks'?[...j.key_risks,...j.rejected_claims.map(r=>'<span class=red>Rejected: '+r+'</span>')].map(x=>'• '+x).join('<br>'):Object.entries(j.facts_vs_interpretations).map(([k,v])=>`<strong>${k}:</strong> ${v.join(' | ')}`).join('<br><br>')}</div>
       </div>
-      <div class="card"><div class="ch"><h3 style="margin:0">Agent Conviction (%)</h3><span class="badge bg-b">${j.execution_mode}</span></div><canvas id="convChart"></canvas><div class="muted" style="font-size:.78rem;margin-top:8px">Click any Claim ID chip below to inspect its verified source passage.</div></div>
+      <div class="card"><div class="ch"><h3 style="margin:0">Agent Conviction (%)</h3><span class="badge bg-b">${j.execution_mode}</span></div><canvas id="convChart" role="img" aria-label="Agent conviction comparison bar chart"></canvas><div class="muted" style="font-size:.78rem;margin-top:8px">Click any Claim ID chip below to inspect its verified source passage.</div></div>
     </div>
-    <div id="citBox" style="display:none;margin-bottom:16px" class="card"></div>
-    <div class="ch"><h3 style="margin:0">Analyst Perspectives</h3><div class="pills">${[['all','All'],['bullish','Bullish'],['bearish','Bearish'],['technical','Technical']].map(([id,l])=>`<button class="pill ${S.agentFilter===id?'active':''}" onclick="S.agentFilter='${id}';render()">${l}</button>`).join('')}</div></div>
-    <div class="g3">${vis.map(a=>`<div class="card"><div class="ch"><strong>${a.agent_name}</strong><span class="badge bg-b">${Math.round(a.confidence*100)}%</span></div><p style="font-size:.85rem">${a.summary}</p><ul style="padding-left:16px;font-size:.81rem">${a.key_points.map(k=>`<li>${k}</li>`).join('')}</ul><div style="display:flex;gap:5px;flex-wrap:wrap">${a.cited_claim_ids.map(id=>`<button class="badge bg-b" style="cursor:pointer" onclick="showCit('${id}')">${id}</button>`).join('')}</div></div>`).join('')}</div>`;
-  window.showCit = (id)=>{ const e=evMap[id]; if(!e) return; const b=document.getElementById('citBox'); b.style.display='block'; b.innerHTML=`<div class="ch"><strong>Citation: <code>${e.claim_id}</code></strong><button class="btn" onclick="this.parentElement.parentElement.style.display='none'">Close</button></div><div>${e.claim}</div><div class="muted" style="font-size:.83rem;margin:6px 0">“${e.supporting_passage}”</div><div style="font-size:.78rem"><span class="badge bg-g">${e.verification_status}</span> ${e.source_name} (${e.publication_date}) • <a href="${e.source_url}" target="_blank">Open Source</a></div>`; };
+    <div id="citBox" style="display:none;margin-bottom:16px" class="card" role="region" aria-label="Inline Citation Inspector"></div>
+    <div class="ch"><h3 style="margin:0">Analyst Perspectives</h3><div class="pills" role="group" aria-label="Filter analysts">${[['all','All'],['bullish','Bullish'],['bearish','Bearish'],['technical','Technical']].map(([id,l])=>`<button type="button" class="pill ${S.agentFilter===id?'active':''}" aria-pressed="${S.agentFilter===id}" onclick="S.agentFilter='${id}';render()">${l}</button>`).join('')}</div></div>
+    <div class="g3">${vis.map(a=>`<div class="card"><div class="ch"><strong>${a.agent_name}</strong><span class="badge bg-b">${Math.round(a.confidence*100)}%</span></div><p style="font-size:.85rem">${a.summary}</p><ul style="padding-left:16px;font-size:.81rem">${a.key_points.map(k=>`<li>${k}</li>`).join('')}</ul><div style="display:flex;gap:5px;flex-wrap:wrap">${a.cited_claim_ids.map(id=>`<button type="button" class="badge bg-b" style="cursor:pointer" aria-label="Inspect citation ${id}" onclick="showCit('${id}')">${id}</button>`).join('')}</div></div>`).join('')}</div>`;
+  window.showCit = (id)=>{ const e=evMap[id]; if(!e) return; const b=document.getElementById('citBox'); b.style.display='block'; b.innerHTML=`<div class="ch"><strong>Citation: <code>${e.claim_id}</code></strong><button type="button" class="btn" onclick="this.parentElement.parentElement.style.display='none'">Close</button></div><div>${e.claim}</div><div class="muted" style="font-size:.83rem;margin:6px 0">“${e.supporting_passage}”</div><div style="font-size:.78rem"><span class="badge bg-g">${e.verification_status}</span> ${e.source_name} (${e.publication_date}) • <a href="${e.source_url}" target="_blank" rel="noopener noreferrer">Open Source</a></div>`; };
   S.charts.push(new Chart(document.getElementById('convChart'),{type:'bar',data:{labels:ags.map(a=>a.agent_name.replace(' Analyst','')),datasets:[{data:ags.map(a=>Math.round(a.confidence*100)),backgroundColor:['rgba(16,185,129,.8)','rgba(244,63,94,.8)','rgba(56,189,248,.8)'],borderRadius:6}]},options:{plugins:{legend:{display:false}},scales:{y:{min:0,max:100,ticks:{color:'#9ca3af'}},x:{ticks:{color:'#e5e7eb'}}}}}));
 }
 
@@ -1655,7 +1665,7 @@ function renderForecast(el){
   el.innerHTML = `
     <div class="g2" style="margin-bottom:18px">
       <div class="card"><div class="ch"><h2 style="margin:0">4-Week NIFTY 50 Outperformance</h2><span class="badge ${f.direction.includes('Outperform')?'bg-g':f.direction.includes('Underperform')?'bg-r':'bg-a'}">${f.direction}</span></div>
-        <div style="max-width:230px;margin:0 auto;text-align:center"><canvas id="fcGauge"></canvas><div class="val" style="margin-top:-42px;color:var(--accent)">${f.probability_outperform_pct}%</div><div class="muted" style="font-size:.76rem;margin-bottom:12px">${f.start_date} → ${f.end_date}</div></div>
+        <div style="max-width:230px;margin:0 auto;text-align:center"><canvas id="fcGauge" role="img" aria-label="4-week NIFTY 50 outperformance probability gauge: ${f.probability_outperform_pct}%"></canvas><div class="val" style="margin-top:-42px;color:var(--accent)">${f.probability_outperform_pct}%</div><div class="muted" style="font-size:.76rem;margin-bottom:12px">${f.start_date} → ${f.end_date}</div></div>
         <div class="g2"><div class="card" style="background:var(--bg);padding:10px"><div class="lbl">Stock 4W</div><div class="${f.stock_recent_4w_return_pct>=0?'green':'red'}" style="font-weight:700">${f.stock_recent_4w_return_pct}%</div></div><div class="card" style="background:var(--bg);padding:10px"><div class="lbl">NIFTY 50 4W</div><div class="${f.nifty_recent_4w_return_pct>=0?'green':'red'}" style="font-weight:700">${f.nifty_recent_4w_return_pct}%</div></div></div>
         ${f.backtest_directional_accuracy_pct!=null?`<div class="muted" style="font-size:.78rem;margin-top:8px">90D Backtest Match: <strong>${f.backtest_directional_accuracy_pct}%</strong> (${f.backtest_sample_windows} windows)</div>`:''}
       </div>
@@ -1674,14 +1684,14 @@ function renderEvidence(el){
   const f = ev.filter(e=>(S.evFilter==='all'||e.verification_status===S.evFilter)&&(!S.evQuery||e.claim.toLowerCase().includes(S.evQuery.toLowerCase())||e.claim_id.toLowerCase().includes(S.evQuery.toLowerCase())));
   el.innerHTML = `
     <div class="g3" style="margin-bottom:16px">
-      <div class="card card-click" onclick="S.evFilter='verified';render()"><div class="lbl">Verified</div><div class="val green">${ev.filter(e=>e.verification_status==='verified').length}</div></div>
-      <div class="card card-click" onclick="S.evFilter='unverified';render()"><div class="lbl">Unverified</div><div class="val" style="color:var(--amber)">${ev.filter(e=>e.verification_status==='unverified').length}</div></div>
-      <div class="card card-click" onclick="S.evFilter='conflicting';render()"><div class="lbl">Conflicting</div><div class="val red">${ev.filter(e=>e.verification_status==='conflicting').length}</div></div>
+      <button type="button" class="card card-click" onclick="S.evFilter='verified';render()"><div class="lbl">Verified</div><div class="val green">${ev.filter(e=>e.verification_status==='verified').length}</div></button>
+      <button type="button" class="card card-click" onclick="S.evFilter='unverified';render()"><div class="lbl">Unverified</div><div class="val" style="color:var(--amber)">${ev.filter(e=>e.verification_status==='unverified').length}</div></button>
+      <button type="button" class="card card-click" onclick="S.evFilter='conflicting';render()"><div class="lbl">Conflicting</div><div class="val red">${ev.filter(e=>e.verification_status==='conflicting').length}</div></button>
     </div>
     <div class="card" style="margin-bottom:18px"><div class="ch"><h3 style="margin:0">Evidence Explorer (${f.length})</h3>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="input" style="width:200px;padding:6px 10px" placeholder="Filter Claim ID..." value="${S.evQuery}" oninput="S.evQuery=this.value;render()" />
-      <div class="pills">${['all','verified','unverified','conflicting'].map(x=>`<button class="pill ${S.evFilter===x?'active':''}" onclick="S.evFilter='${x}';render()">${x}</button>`).join('')}</div></div></div>
-      ${f.map((e,i)=>`<div class="acc"><button class="acc-btn" onclick="const d=document.getElementById('ev-${i}');d.style.display=d.style.display==='none'?'block':'none'"><span><code>${e.claim_id}</code> <span class="badge ${e.verification_status==='verified'?'bg-g':'bg-a'}">${e.verification_status}</span> ${e.claim}</span><span>▼</span></button><div id="ev-${i}" style="display:none;margin-top:8px;font-size:.83rem" class="muted">“${e.supporting_passage}”<br>Source: <strong>${e.source_name}</strong> (${e.publication_date}) • <a href="${e.source_url}" target="_blank">Open Source</a></div></div>`).join('')}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><label for="evSearch" class="sr-only">Filter claims by ID or keyword</label><input id="evSearch" class="input" style="width:200px;padding:6px 10px" placeholder="Filter Claim ID..." value="${S.evQuery}" oninput="S.evQuery=this.value;render()" />
+      <div class="pills" role="group" aria-label="Filter evidence status">${['all','verified','unverified','conflicting'].map(x=>`<button type="button" class="pill ${S.evFilter===x?'active':''}" aria-pressed="${S.evFilter===x}" onclick="S.evFilter='${x}';render()">${x}</button>`).join('')}</div></div></div>
+      ${f.map((e,i)=>`<div class="acc"><button type="button" class="acc-btn" aria-expanded="false" aria-controls="ev-${i}" onclick="const d=document.getElementById('ev-${i}');const open=d.style.display==='none';d.style.display=open?'block':'none';this.setAttribute('aria-expanded',open)"><span><code>${e.claim_id}</code> <span class="badge ${e.verification_status==='verified'?'bg-g':'bg-a'}">${e.verification_status}</span> ${e.claim}</span><span aria-hidden="true">▼</span></button><div id="ev-${i}" style="display:none;margin-top:8px;font-size:.83rem" class="muted">“${e.supporting_passage}”<br>Source: <strong>${e.source_name}</strong> (${e.publication_date}) • <a href="${e.source_url}" target="_blank" rel="noopener noreferrer">Open Source</a></div></div>`).join('')}
     </div>
     <div class="card"><h3 style="margin:0 0 10px">Security Audit Log</h3>${S.events.length?`<table><thead><tr><th>ID</th><th>Symbol</th><th>Title</th><th>Result</th></tr></thead><tbody>${S.events.map(s=>`<tr><td><code>${s.event_id}</code></td><td>${s.symbol}</td><td>${s.title}</td><td><span class="badge ${s.security_result==='safe_verified'?'bg-g':s.security_result==='blocked_prompt_injection'?'bg-r':'bg-a'}">${s.security_result}</span></td></tr>`).join('')}</tbody></table>`:'<p class="muted">No Shock Lab events logged yet.</p>'}</div>`;
 }
@@ -1695,21 +1705,24 @@ function renderPortfolio(el){
       <div class="card"><div class="lbl">Total P&amp;L</div><div class="val ${p.total_pnl_inr>=0?'green':'red'}">₹${p.total_pnl_inr.toLocaleString('en-IN')}</div></div>
       <div class="card"><div class="lbl">Drawdown</div><div class="val">${p.current_drawdown_pct}%</div><div class="muted" style="font-size:.75rem">Limit: ${p.risk_limits.max_drawdown_pct}%</div></div>
     </div>
-    <div id="pfMsg"></div>
+    <div id="pfMsg" role="status" aria-live="polite"></div>
     <div class="g3" style="margin-bottom:18px">
       <div class="card"><h3 style="margin:0 0 10px">Simulated Trade</h3>
+        <label for="tSym" class="lbl">Stock Symbol</label>
         <select id="tSym" class="input" style="margin-bottom:8px">${['RELIANCE.NS','TCS.NS','INFY.NS','HDFCBANK.NS','ICICIBANK.NS','SBIN.NS'].map(s=>`<option ${s===S.symbol?'selected':''}>${s}</option>`).join('')}</select>
+        <label for="tAct" class="lbl">Order Action</label>
         <select id="tAct" class="input" style="margin-bottom:8px"><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+        <label for="tAmt" class="lbl">Amount (INR)</label>
         <input id="tAmt" class="input" type="number" value="50000" style="margin-bottom:8px" />
-        <button class="btn btn-p" style="width:100%" onclick="doTrade()">Submit Simulated Order</button>
+        <button type="button" class="btn btn-p" style="width:100%" onclick="doTrade()">Submit Simulated Order</button>
       </div>
       <div class="card"><h3 style="margin:0 0 10px">Risk Limits (%)</h3>
-        <label class="lbl">Max Company %</label><input id="lComp" class="input" type="number" value="${p.risk_limits.max_company_allocation_pct}" style="margin-bottom:6px"/>
-        <label class="lbl">Max Sector %</label><input id="lSec" class="input" type="number" value="${p.risk_limits.max_sector_allocation_pct}" style="margin-bottom:6px"/>
-        <label class="lbl">Max Drawdown %</label><input id="lDd" class="input" type="number" value="${p.risk_limits.max_drawdown_pct}" style="margin-bottom:8px"/>
-        <button class="btn" style="width:100%" onclick="saveLimits()">Save Risk Limits</button>
+        <label for="lComp" class="lbl">Max Company %</label><input id="lComp" class="input" type="number" value="${p.risk_limits.max_company_allocation_pct}" style="margin-bottom:6px"/>
+        <label for="lSec" class="lbl">Max Sector %</label><input id="lSec" class="input" type="number" value="${p.risk_limits.max_sector_allocation_pct}" style="margin-bottom:6px"/>
+        <label for="lDd" class="lbl">Max Drawdown %</label><input id="lDd" class="input" type="number" value="${p.risk_limits.max_drawdown_pct}" style="margin-bottom:8px"/>
+        <button type="button" class="btn" style="width:100%" onclick="saveLimits()">Save Risk Limits</button>
       </div>
-      <div class="card"><h3 style="margin:0 0 10px">Sector Exposure</h3><div style="max-width:210px;margin:0 auto"><canvas id="secChart"></canvas></div></div>
+      <div class="card"><h3 style="margin:0 0 10px">Sector Exposure</h3><div style="max-width:210px;margin:0 auto"><canvas id="secChart" role="img" aria-label="Portfolio sector exposure doughnut chart"></canvas></div></div>
     </div>
     <div class="card"><h3 style="margin:0 0 10px">Simulated Holdings</h3>${p.holdings.length?`<table><thead><tr><th>Symbol</th><th>Shares</th><th>Value</th><th>Alloc</th><th>P&amp;L</th></tr></thead><tbody>${p.holdings.map(h=>`<tr><td><strong>${h.symbol}</strong></td><td>${h.shares}</td><td>₹${h.market_value.toLocaleString('en-IN')}</td><td>${h.allocation_pct}%</td><td class="${h.pnl_inr>=0?'green':'red'}">₹${h.pnl_inr.toLocaleString('en-IN')}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No holdings yet.</p>'}</div>`;
 
@@ -1735,13 +1748,18 @@ function renderShock(el){
   el.innerHTML = `
     <div class="card" style="margin-bottom:18px">
       <h2 style="margin:0 0 8px">Market Shock &amp; Manipulation Testing Lab (${S.symbol})</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${presets.map((p,i)=>`<button class="btn" onclick="usePreset(${i})">${i+1}. ${p[0]}</button>`).join('')}</div>
-      <div class="g2" style="margin-bottom:8px"><input id="sTitle" class="input" value="${presets[0][1]}" /><input id="sSrc" class="input" value="${presets[0][2]}" /></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${presets.map((p,i)=>`<button type="button" class="btn" onclick="usePreset(${i})">${i+1}. ${p[0]}</button>`).join('')}</div>
+      <div class="g2" style="margin-bottom:8px">
+        <div><label for="sTitle" class="lbl">Event Title</label><input id="sTitle" class="input" value="${presets[0][1]}" /></div>
+        <div><label for="sSrc" class="lbl">Source Name</label><input id="sSrc" class="input" value="${presets[0][2]}" /></div>
+      </div>
+      <label for="sBody" class="lbl">Event or Document Content (Treated as Untrusted Data)</label>
       <textarea id="sBody" class="input" rows="4" style="margin-bottom:8px">${presets[0][5]}</textarea>
+      <label for="sFile" class="lbl">Upload Text or Markdown Document (Optional)</label>
       <input id="sFile" type="file" accept=".txt,.md,.json" style="margin-bottom:10px;display:block" />
-      <button class="btn btn-p" onclick="runShock()">Run Security Check &amp; Re-evaluate Agents</button>
+      <button type="button" class="btn btn-p" onclick="runShock()">Run Security Check &amp; Re-evaluate Agents</button>
     </div>
-    <div id="shockOut">${S.shockRes?renderShockOut(S.shockRes):''}</div>`;
+    <div id="shockOut" role="status" aria-live="polite">${S.shockRes?renderShockOut(S.shockRes):''}</div>`;
 
   window.usePreset = (i)=>{ document.getElementById('sTitle').value=presets[i][1]; document.getElementById('sSrc').value=presets[i][2]; document.getElementById('sBody').value=presets[i][5]; };
   window.runShock = async ()=>{
