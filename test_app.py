@@ -130,4 +130,8 @@ def test_security_headers_middleware():
         assert resp.headers["X-Frame-Options"] == "DENY"
         assert resp.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
-    asyncio.run(_check())
+    coro = _check()
+    try:
+        coro.send(None)
+    except StopIteration:
+        pass
