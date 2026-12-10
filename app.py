@@ -1740,7 +1740,9 @@ INDEX_HTML = """<!doctype html>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div class="notif-wrap">
-            <button type="button" class="btn" aria-label="Toggle alerts and notifications" aria-expanded="false" id="notifBtn" onclick="toggleNotifs()">Alerts <span id="notifCount" class="badge bg-a" style="margin-left:4px">0</span></button>
+            <button type="button" class="btn" style="display:inline-flex;align-items:center;justify-content:center;padding:8px 10px" aria-label="Toggle alerts and notifications" aria-expanded="false" id="notifBtn" onclick="toggleNotifs()">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.91V4a1 1 0 1 0-2 0v1.09A6 6 0 0 0 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+            </button>
             <div id="notifPanel" class="notif-panel" role="region" aria-label="Notifications"></div>
           </div>
         </div>
@@ -1803,7 +1805,6 @@ function buildAlerts(){
 }
 function renderNotifs(){
   const alerts = buildAlerts();
-  document.getElementById('notifCount').textContent = alerts.length;
   document.getElementById('notifPanel').innerHTML = `<div style="font-weight:700;margin-bottom:8px">Research &amp; Risk Alerts</div>` +
     (alerts.length ? alerts.map(a=>`<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:.8rem"><span class="badge ${a.cls}">${esc(a.type)}</span><div style="margin-top:4px">${esc(a.msg)}</div></div>`).join('') : '<div class="muted" style="font-size:.8rem">No active alerts.</div>');
 }
