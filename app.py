@@ -1908,20 +1908,20 @@ INDEX_HTML = """<!doctype html>
       <form onsubmit="submitAuth(event)">
         <div id="authNameWrap" style="display:none;margin-bottom:10px">
           <label for="authName" class="lbl">Full Name</label>
-          <input id="authName" class="input" type="text" placeholder="e.g. Nithesh Kumar" />
+          <input id="authName" class="input" type="text" />
         </div>
         <div style="margin-bottom:10px">
           <label for="authEmail" class="lbl">Email Address</label>
-          <input id="authEmail" class="input" type="email" required placeholder="you@example.com" />
+          <input id="authEmail" class="input" type="email" required />
         </div>
         <div style="margin-bottom:14px">
           <label for="authPass" class="lbl">Password (min 6 chars)</label>
-          <input id="authPass" class="input" type="password" required minlength="6" placeholder="••••••••" />
+          <input id="authPass" class="input" type="password" required minlength="6" />
         </div>
         <button type="submit" id="authSubmitBtn" class="btn btn-p" style="width:100%;margin-bottom:8px">Sign In</button>
         <button type="button" class="btn" style="width:100%;margin-bottom:12px" onclick="closeAuthModal()">Continue as Guest</button>
         <p class="muted" style="margin:0;font-size:.73rem;line-height:1.45;text-align:center;border-top:1px solid var(--border);padding-top:10px">
-          This platform is intended for informational and educational purposes only, not financial or investment advice. Users should independently verify sources and exercise their own judgment before making decisions.
+          <span style="color:#FCD34D;font-weight:700" aria-hidden="true">★</span> This platform is intended for informational and educational purposes only, not financial or investment advice. Users should independently verify sources and exercise their own judgment before making decisions.
         </p>
       </form>
     </div>
