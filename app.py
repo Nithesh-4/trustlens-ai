@@ -1622,6 +1622,7 @@ INDEX_HTML = """<!doctype html>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
     :root{
+      color-scheme:dark;
       --bg:#0B1220; --bg2:#111B2E; --surface:#17223B; --surface2:#1E2B48;
       --border:#293548; --text:#F8FAFC; --muted:#94A3B8; --muted2:#CBD5E1;
       --green:#10B981; --red:#EF4444; --blue:#3B82F6; --purple:#A855F7; --amber:#F59E0B;
