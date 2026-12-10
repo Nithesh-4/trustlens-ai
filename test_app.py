@@ -34,6 +34,8 @@ def test_single_file_ui_and_accessibility():
     assert 'role="main"' in html
     assert 'role="progressbar"' in html
     assert 'function esc(' in html
+    assert 'id="sidebar"' in html
+    assert 'id="notifPanel"' in html
 
 
 def test_health_search_and_symbol_validation():
@@ -58,6 +60,7 @@ def test_single_file_multi_agent_research_and_overview():
 
     ov = api_market_overview()
     assert "nifty50" in ov
+    assert "sensex" in ov
     assert len(ov["watchlist"]) >= 5
     assert len(api_forecast_history("TCS.NS")["forecasts"]) >= 1
     fc_id = data["forecast"]["forecast_id"]
