@@ -769,34 +769,57 @@ def fetch_financials(symbol: str) -> FinancialReportData:
 
 
 def fetch_news(symbol: str) -> List[NewsItem]:
+    """Fetch company news via yfinance when reachable, plus labeled official/baseline items."""
     sym = symbol.strip().upper()
     info = get_company_info(sym)
     nse_code = sym.replace(".NS", "").replace(".BO", "")
     nse_url = f"https://www.nseindia.com/get-quotes/equity?symbol={nse_code}"
-    return [
+    live_items: List[NewsItem] = []
+
+    if _yfinance_reachable():
+        try:
+            raw_news = getattr(yf.Ticker(sym), "news", None) or []
+            for idx, n in enumerate(raw_news[:4]):
+                content = n.get("content", {}) if isinstance(n, dict) else {}
+                title = n.get("title") or content.get("title")
+                link = (
+                    n.get("link")
+                    or (content.get("canonicalUrl") or {}).get("url")
+                    or f"https://finance.yahoo.com/quote/{sym}"
+                )
+                pub = n.get("publisher") or (content.get("provider") or {}).get("displayName") or "Yahoo Finance News"
+                summary = content.get("summary") or title or ""
+                pub_dt = content.get("pubDate") or _now_iso()
+                if title:
+                    live_items.append(
+                        NewsItem(
+                            id=f"{nse_code}-yf-{idx}",
+                            symbol=sym,
+                            title=str(title),
+                            summary=str(summary)[:400],
+                            source_name=str(pub),
+                            source_url=str(link),
+                            published_at=str(pub_dt),
+                            category="news",
+                            is_official=False,
+                            reliability_score=0.76,
+                        )
+                    )
+        except Exception as exc:
+            logger.warning("yfinance news fetch failed for %s: %s", sym, exc)
+
+    baseline = [
         NewsItem(
             id=f"{nse_code}-ann-1",
             symbol=sym,
             title=f"{info.name} files quarterly financial results with NSE/BSE",
             summary=f"{info.name} reported steady operating performance with management emphasizing capital discipline and margin stability.",
-            source_name="NSE Exchange Announcements",
+            source_name="NSE Exchange Announcements (Reference)",
             source_url=nse_url,
             published_at="2024-10-20T11:30:00+05:30",
             category="announcement",
             is_official=True,
             reliability_score=0.95,
-        ),
-        NewsItem(
-            id=f"{nse_code}-news-2",
-            symbol=sym,
-            title=f"Analysts track {nse_code} margin trajectory amid domestic demand cues",
-            summary=f"Market participants are monitoring {info.name}'s quarterly margin commentary and RBI liquidity conditions.",
-            source_name="Mint / Market Coverage",
-            source_url="https://www.livemint.com/market/stock-market-news",
-            published_at="2024-11-05T09:15:00+05:30",
-            category="news",
-            is_official=False,
-            reliability_score=0.78,
         ),
         NewsItem(
             id=f"{nse_code}-macro-3",
@@ -811,6 +834,7 @@ def fetch_news(symbol: str) -> List[NewsItem]:
             reliability_score=0.98,
         ),
     ]
+    return live_items + baseline
 
 
 # ---------------------------------------------------------------------------
@@ -1056,12 +1080,30 @@ def build_evidence_pool(
                 notes=ev_notes,
             )
         )
-    return records
+    return [_verify_evidence_record(r) for r in records]
+
+
+def _verify_evidence_record(rec: EvidenceRecord) -> EvidenceRecord:
+    """Ensure no claim is marked verified without non-empty source URL, source name, and passage."""
+    if rec.verification_status == "verified":
+        has_source = bool(rec.source_name.strip() and rec.source_url.strip().startswith("http"))
+        has_passage = bool(rec.supporting_passage.strip())
+        if not (has_source and has_passage):
+            rec.verification_status = "unverified"
+            rec.notes = "Downgraded to unverified: missing valid source URL or supporting passage."
+    return rec
 
 
 def verify_cited_claims(cited_ids: List[str], evidence_pool: List[EvidenceRecord]) -> Tuple[List[str], List[str]]:
+    """Return (valid_verified_ids, rejected_or_unverified_ids) for strict citation enforcement."""
     pool_map = {e.claim_id: e for e in evidence_pool}
-    valid = [cid for cid in cited_ids if cid in pool_map and pool_map[cid].verification_status == "verified"]
+    valid = [
+        cid
+        for cid in cited_ids
+        if cid in pool_map
+        and pool_map[cid].verification_status == "verified"
+        and bool(pool_map[cid].supporting_passage.strip())
+    ]
     rejected = [cid for cid in cited_ids if cid not in valid]
     return valid, rejected
 
@@ -1153,6 +1195,7 @@ def technical_analyst_node(state: ResearchGraphState) -> Dict[str, Any]:
 
 
 def judge_agent_node(state: ResearchGraphState) -> Dict[str, Any]:
+    """Compare analyst evidence, identify contradictions, reject unsupported claims, and form final thesis."""
     company, findings, ev_pool, sec_events = state["company"], state["analyst_findings"], state["evidence"], state["security_events"]
     all_rejected: List[str] = []
     for f in findings:
@@ -1168,9 +1211,36 @@ def judge_agent_node(state: ResearchGraphState) -> Dict[str, Any]:
     trend = state["technicals"].trend
     stance = "Constructive" if (trend == "Bullish" and bull and bull.confidence >= (bear.confidence if bear else 0.5)) else ("Cautious" if (trend == "Bearish" and bear and bear.confidence > (bull.confidence if bull else 0.5)) else "Neutral / Mixed")
 
+    freshness_note = f"Market data freshness: {state['market_data'].freshness} ({state['market_data'].provider})."
     facts = [e.claim for e in ev_pool if e.verification_status == "verified"][:4]
     calcs = [f"RSI(14)={state['technicals'].rsi_14}, MACD={state['technicals'].macd}, 20-DMA=₹{state['technicals'].sma_20}"]
     interps = [f"Bullish: {bull.summary if bull else 'N/A'}", f"Bearish: {bear.summary if bear else 'N/A'}"]
+
+    llm_out = _call_gemini_json(
+        "You are the Judge Agent. Compare Bullish, Bearish, Technical evidence. Do NOT vote by majority. "
+        "Identify contradictions, evaluate source reliability/freshness, and explain your conclusion. "
+        "Return JSON: overall_stance ('Constructive'|'Cautious'|'Neutral / Mixed'), conclusion, "
+        "stronger_arguments (list), uncertain_arguments (list), key_risks (list), reasoning, beginner_summary.",
+        {"company": company.name, "freshness": freshness_note, "findings": [f.model_dump() for f in findings], "rejected": all_rejected},
+    )
+    if llm_out and llm_out.get("conclusion"):
+        llm_stance = llm_out.get("overall_stance", stance)
+        if llm_stance not in ("Constructive", "Cautious", "Neutral / Mixed"):
+            llm_stance = stance
+        return {
+            "judge_thesis": JudgeThesis(
+                conclusion=str(llm_out["conclusion"]),
+                overall_stance=llm_stance,
+                stronger_arguments=[str(x) for x in llm_out.get("stronger_arguments", [])[:4]],
+                uncertain_arguments=[str(x) for x in llm_out.get("uncertain_arguments", [])[:4]],
+                rejected_claims=all_rejected,
+                key_risks=[str(x) for x in llm_out.get("key_risks", [])[:4]],
+                reasoning=f"{llm_out.get('reasoning', '')} {freshness_note}".strip(),
+                beginner_summary=str(llm_out.get("beginner_summary", "")),
+                facts_vs_interpretations={"Verified Facts": facts, "Deterministic Calculations": calcs, "AI Interpretations": interps},
+                execution_mode="gemini_llm",
+            )
+        }
 
     judge = JudgeThesis(
         conclusion=f"Overall stance on {company.name} ({state['symbol']}) is {stance}. Verified filings support core stability while technical momentum is {trend}.",
@@ -1179,7 +1249,7 @@ def judge_agent_node(state: ResearchGraphState) -> Dict[str, Any]:
         uncertain_arguments=["Future quarterly margin sustainability amid RBI/global rate shifts.", bear.key_points[0] if bear and bear.key_points else "Valuation sensitivity"],
         rejected_claims=all_rejected,
         key_risks=(bear.key_points[:2] if bear else []) + ["Market-regime shifts may alter near-term price behavior."],
-        reasoning="The Judge Agent weighed verified NSE/BSE metrics and deterministic technicals more heavily than uncorroborated claims; unverified/injected inputs were quarantined.",
+        reasoning=f"The Judge Agent weighed verified NSE/BSE metrics and deterministic technicals more heavily than uncorroborated claims; unverified/injected inputs were quarantined. {freshness_note}",
         beginner_summary=f"Bottom line: {company.name} has solid reported numbers, but stock prices still fluctuate with market risks.",
         facts_vs_interpretations={"Verified Facts": facts, "Deterministic Calculations": calcs, "AI Interpretations": interps},
         execution_mode="deterministic_synthesis",
@@ -1385,6 +1455,13 @@ def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
     tx_id = f"TX-{uuid.uuid4().hex[:8].upper()}"
 
     if req.action == "BUY":
+        if state.current_drawdown_pct >= state.risk_limits.max_drawdown_pct:
+            return _reject_trade(
+                tx_id, sym, amt, price, shares,
+                f"Blocked by max drawdown limit: drawdown {state.current_drawdown_pct:.1f}% "
+                f">= max {state.risk_limits.max_drawdown_pct:.1f}%.",
+                now,
+            )
         if amt > state.cash_inr:
             return _reject_trade(
                 tx_id, sym, amt, price, shares,
@@ -1929,7 +2006,7 @@ function renderForecast(el){
         <div class="g2"><div class="card" style="background:var(--bg2);padding:10px"><div class="lbl">Stock 4W</div><div class="${f.stock_recent_4w_return_pct>=0?'green':'red'}" style="font-weight:700">${f.stock_recent_4w_return_pct}%</div></div><div class="card" style="background:var(--bg2);padding:10px"><div class="lbl">NIFTY 50 4W</div><div class="${f.nifty_recent_4w_return_pct>=0?'green':'red'}" style="font-weight:700">${f.nifty_recent_4w_return_pct}%</div></div></div>
         <div class="muted" style="font-size:.77rem;margin-top:8px">${esc(f.calibration_note)}</div>
       </div>
-      <div class="card"><h2 style="margin:0 0 10px;font-size:1.05rem">Reasoning, Drivers &amp; Risks</h2><p style="font-size:.86rem">${esc(f.supporting_reasoning)}</p>
+      <div class="card"><h2 style="margin:0 0 10px;font-size:1.05rem">Reasoning, Methodology &amp; Risks</h2><p style="font-size:.86rem;margin:0 0 8px">${esc(f.supporting_reasoning)}</p><div class="muted" style="font-size:.78rem;margin-bottom:10px"><strong>Methodology:</strong> 50% prior + technical trend (±7%) + 4W relative return vs NIFTY 50 (±4.5%) + Judge stance (±4%) + verified catalysts (±5%), bounded 18%–82%.</div>
         <div class="pills" style="margin-bottom:10px">${[['positive','Positive'],['negative','Negative'],['risks','Key Risks']].map(([id,l])=>`<button type="button" class="pill ${S.driverTab===id?'active':''}" onclick="S.driverTab='${id}';render()">${l}</button>`).join('')}</div>
         <ul style="padding-left:18px;font-size:.83rem">${(S.driverTab==='positive'?f.positive_indicators:S.driverTab==='negative'?f.negative_indicators:f.key_risks).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
         <div class="banner b-warn" style="margin-bottom:0;font-size:.78rem">${esc(f.uncertainty_disclosure)}</div>
@@ -1957,7 +2034,7 @@ function renderEvidence(el){
     <div class="card" style="margin-bottom:18px"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Searchable Evidence (${f.length})</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><label for="evSearch" class="sr-only">Search claims</label><input id="evSearch" class="input" style="width:210px;padding:6px 10px" placeholder="Search Claim ID or keyword..." value="${esc(S.evQuery)}" oninput="S.evQuery=this.value;render()" />
       <div class="pills" role="group" aria-label="Verification status">${['all','verified','unverified','conflicting'].map(x=>`<button type="button" class="pill ${S.evFilter===x?'active':''}" onclick="S.evFilter='${x}';render()">${x}</button>`).join('')}</div></div></div>
-      ${f.map((e,i)=>`<div class="acc"><button type="button" class="acc-btn" aria-expanded="false" onclick="const d=document.getElementById('ev-${i}');const o=d.style.display==='none';d.style.display=o?'block':'none';this.setAttribute('aria-expanded',o)"><span><code>${esc(e.claim_id)}</code> <span class="badge ${e.verification_status==='verified'?'bg-g':e.verification_status==='conflicting'?'bg-r':'bg-a'}">${esc(e.verification_status)}</span> ${esc(e.claim)}</span><span>▼</span></button><div id="ev-${i}" style="display:none;margin-top:8px;font-size:.83rem" class="muted"><div style="background:var(--bg);padding:8px;border-radius:6px;margin-bottom:6px">“${esc(e.supporting_passage)}”</div>Source: <strong>${esc(e.source_name)}</strong> (${esc(e.reporting_period)} • ${esc(e.publication_date)}) • <a href="${esc(e.source_url)}" target="_blank" rel="noopener noreferrer">Open Original Source</a></div></div>`).join('')}
+      ${f.map((e,i)=>`<div class="acc"><button type="button" class="acc-btn" aria-expanded="false" onclick="const d=document.getElementById('ev-${i}');const o=d.style.display==='none';d.style.display=o?'block':'none';this.setAttribute('aria-expanded',o)"><span><code>${esc(e.claim_id)}</code> <span class="badge ${e.verification_status==='verified'?'bg-g':e.verification_status==='conflicting'?'bg-r':'bg-a'}">${esc(e.verification_status)}</span> ${esc(e.claim)}</span><span>▼</span></button><div id="ev-${i}" style="display:none;margin-top:8px;font-size:.83rem" class="muted"><div style="background:var(--bg);padding:8px;border-radius:6px;margin-bottom:6px">“${esc(e.supporting_passage)}”</div><div><strong>Verification Explanation:</strong> ${esc(e.notes||'Verified against retrieved source.')}</div>Source: <strong>${esc(e.source_name)}</strong> (${esc(e.reporting_period)} • ${esc(e.publication_date)}) • <a href="${esc(e.source_url)}" target="_blank" rel="noopener noreferrer">Open Original Source</a></div></div>`).join('')}
     </div>
     <div class="card"><h2 style="margin:0 0 10px;font-size:1.05rem">Security &amp; Verification History</h2>${S.events.length?`<table><caption class="sr-only">Security Events</caption><thead><tr><th scope="col">ID</th><th scope="col">Symbol</th><th scope="col">Event</th><th scope="col">Result</th></tr></thead><tbody>${S.events.map(s=>`<tr><td><code>${esc(s.event_id)}</code></td><td>${esc(s.symbol)}</td><td>${esc(s.title)}</td><td><span class="badge ${s.security_result==='safe_verified'?'bg-g':s.security_result==='blocked_prompt_injection'?'bg-r':'bg-a'}">${esc(s.security_result)}</span></td></tr>`).join('')}</tbody></table>`:'<p class="muted">No Shock Lab events logged yet.</p>'}</div>`;
 }
@@ -2047,8 +2124,14 @@ function renderShock(el){
 
 function renderShockOut(res){
   const s = res.security_event, c = res.comparison;
+  const warnings = [...(s.injection_patterns||[]), ...(s.rumour_flags||[])];
   return `<div class="g2">
-    <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Security Findings</h2><span class="badge ${s.security_result==='safe_verified'?'bg-g':s.security_result==='blocked_prompt_injection'?'bg-r':'bg-a'}">${esc(s.security_result)}</span></div><p style="font-size:.86rem">${esc(s.detection_reason)}</p><div class="muted" style="font-size:.82rem"><strong>Sanitized Extract:</strong> ${esc(s.sanitized_extract)}</div></div>
+    <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Security &amp; Verification Findings</h2><span class="badge ${s.security_result==='safe_verified'?'bg-l-g':s.security_result==='blocked_prompt_injection'?'bg-l-r':'bg-l-a'}">${esc(s.security_result)}</span></div>
+      <p style="font-size:.85rem;margin:0 0 6px">${esc(s.detection_reason)}</p>
+      <div class="muted" style="font-size:.8rem;margin-bottom:6px"><strong>Sources Checked:</strong> ${esc(s.source_name)} vs Official NSE/BSE/RBI Registry</div>
+      ${warnings.length?`<div class="banner b-warn" style="margin-bottom:8px;font-size:.8rem"><strong>Security Warnings:</strong> ${warnings.map(esc).join(' • ')}</div>`:''}
+      <div class="muted" style="font-size:.8rem"><strong>Sanitized Extract:</strong> ${esc(s.sanitized_extract)}</div>
+    </div>
     <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Before vs After Comparison</h2><span class="badge bg-b">${c.thesis_changed?'Thesis Updated':'Thesis Protected'}</span></div><p style="font-size:.86rem"><strong>${esc(c.previous_stance)} (${c.previous_probability_pct}%)</strong> → <strong>${esc(c.new_stance)} (${c.new_probability_pct}%)</strong></p><p class="muted" style="font-size:.82rem">${esc(c.why_it_changed)}</p><ul style="padding-left:18px;font-size:.82rem">${c.what_changed.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>
   </div>`;
 }

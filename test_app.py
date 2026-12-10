@@ -5,9 +5,11 @@ import pytest
 from fastapi import HTTPException
 
 from app import (
+    EvidenceRecord,
     PortfolioTradeRequest,
     RiskLimits,
     ShockLabRequest,
+    _verify_evidence_record,
     add_security_headers,
     api_evaluate_forecast,
     api_forecast_history,
@@ -122,6 +124,33 @@ def test_single_file_portfolio_guardrails_and_sell():
 
     blocked = api_portfolio_trade(PortfolioTradeRequest(symbol="RELIANCE.NS", action="BUY", allocation_amount_inr=250000.0))
     assert blocked["accepted"] is False
+
+    # Test max drawdown limit enforcement (simulate 15% drawdown vs 10% limit)
+    with get_conn() as conn:
+        conn.execute("UPDATE portfolios SET peak_value_inr = 1200000.0 WHERE portfolio_id = 'default-paper-portfolio'")
+    dd_blocked = api_portfolio_trade(PortfolioTradeRequest(symbol="RELIANCE.NS", action="BUY", allocation_amount_inr=20000.0))
+    assert dd_blocked["accepted"] is False
+    assert "max drawdown limit" in dd_blocked["message"]
+
+    # Reset peak_value_inr cleanly
+    with get_conn() as conn:
+        conn.execute("UPDATE portfolios SET peak_value_inr = 1000000.0 WHERE portfolio_id = 'default-paper-portfolio'")
+
+
+def test_evidence_verification_downgrade():
+    bad = EvidenceRecord(
+        claim_id="TEST-01",
+        claim="Claim without valid URL",
+        source_name="Unknown",
+        source_url="",
+        supporting_passage="",
+        publication_date="2025-01-01",
+        reporting_period="Q1",
+        verification_status="verified",
+    )
+    checked = _verify_evidence_record(bad)
+    assert checked.verification_status == "unverified"
+    assert "missing valid source URL" in checked.notes
 
 
 def test_security_headers_middleware():
