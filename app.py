@@ -1595,6 +1595,13 @@ INDEX_HTML = """<!doctype html>
     .bg-a{background:rgba(245,158,11,.16);color:#FCD34D;border:1px solid rgba(245,158,11,.35)}
     .bg-b{background:rgba(59,130,246,.16);color:#93C5FD;border:1px solid rgba(59,130,246,.35)}
     .bg-p{background:rgba(168,85,247,.16);color:#D8B4FE;border:1px solid rgba(168,85,247,.35)}
+    .bg-l-b{background:#DBEAFE;color:#1E3A8A;border:1px solid #93C5FD}
+    .bg-l-p{background:#EDE9FE;color:#4C1D95;border:1px solid #C4B5FD}
+    .bg-l-a{background:#FEF3C7;color:#78350F;border:1px solid #FCD34D}
+    .bg-l-g{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7}
+    .bg-l-r{background:#FFE4E6;color:#881337;border:1px solid #FDA4AF}
+    .bg-l-sky{background:#E0F2FE;color:#075985;border:1px solid #BAE6FD}
+    .alert-row{padding:10px 12px;border-radius:8px;margin-bottom:8px;font-size:.83rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .btn{padding:7px 13px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:.83rem;font-weight:600;cursor:pointer}
     .btn:hover{border-color:var(--blue)} .btn-p{background:#2563EB;border-color:#2563EB;color:#fff} .btn-p:hover{background:#1D4ED8}
     .pills{display:inline-flex;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:3px;gap:3px;flex-wrap:wrap}
@@ -1661,10 +1668,6 @@ INDEX_HTML = """<!doctype html>
       </header>
 
       <main id="main-content" class="main" role="main" tabindex="-1">
-        <div class="disclaimer" role="note">
-          <span><strong>Paper Trading &amp; Research Disclaimer:</strong> Simulated portfolio only — no real money, no brokerage execution, no guaranteed returns.</span>
-          <span class="muted">Version 2.0 • Evidence-First Desk</span>
-        </div>
         <div id="content" role="tabpanel" aria-live="polite">Loading TrustLens AI...</div>
       </main>
     </div>
@@ -1713,10 +1716,10 @@ document.addEventListener('keydown', (e)=>{
 
 function buildAlerts(){
   const alerts = [];
-  if(S.portfolio?.risk_alerts?.length) S.portfolio.risk_alerts.forEach(a=>alerts.push({type:'Risk Warning', cls:'bg-r', msg:a}));
-  if(S.events?.length) S.events.slice(0,2).forEach(e=>alerts.push({type:e.security_result==='safe_verified'?'Verified Event':'Security Alert', cls:e.security_result==='safe_verified'?'bg-g':'bg-a', msg:`${e.symbol}: ${e.title}`}));
-  if(S.research?.news?.length) alerts.push({type:'Announcement', cls:'bg-b', msg:S.research.news[0].title});
-  if(S.research?.forecast) alerts.push({type:'Forecast', cls:'bg-p', msg:`${S.research.symbol}: ${S.research.forecast.probability_outperform_pct}% (${S.research.forecast.direction})`});
+  if(S.portfolio?.risk_alerts?.length) S.portfolio.risk_alerts.forEach(a=>alerts.push({type:'Risk Warning', cls:'bg-l-r', msg:a}));
+  if(S.events?.length) S.events.slice(0,2).forEach(e=>alerts.push({type:e.security_result==='safe_verified'?'Verified Event':'Security Alert', cls:e.security_result==='safe_verified'?'bg-l-g':'bg-l-a', msg:`${e.symbol}: ${e.title}`}));
+  if(S.research?.news?.length) alerts.push({type:'Announcement', cls:'bg-l-b', msg:S.research.news[0].title});
+  if(S.research?.forecast) alerts.push({type:'Forecast', cls:'bg-l-p', msg:`${S.research.symbol}: ${S.research.forecast.probability_outperform_pct}% (${S.research.forecast.direction})`});
   return alerts;
 }
 function renderNotifs(){
@@ -1804,9 +1807,9 @@ function renderDashboard(el){
     </div>
 
     <div class="g2" style="margin-bottom:18px">
-      <div class="card"><div class="ch"><h2 style="margin:0;font-size:1rem">Watchlist Momentum (%)</h2></div><canvas id="pulseChart" role="img" aria-label="Watchlist momentum bar chart"></canvas></div>
+      <div class="card"><div class="ch"><h2 style="margin:0;font-size:1rem">Watchlist Momentum (%)</h2><span class="muted" style="font-size:.74rem">Daily % vs Avg</span></div><canvas id="pulseChart" role="img" aria-label="Watchlist momentum vertical bar and average line chart"></canvas></div>
       <div class="card"><div class="ch"><h2 style="margin:0;font-size:1rem">Important Alerts (${alerts.length})</h2></div>
-        ${alerts.slice(0,4).map(a=>`<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:.83rem"><span class="badge ${a.cls}">${esc(a.type)}</span> <span style="margin-left:6px">${esc(a.msg)}</span></div>`).join('')}
+        ${alerts.slice(0,4).map(a=>`<div class="alert-row ${a.cls}"><strong>${esc(a.type)}:</strong> <span>${esc(a.msg)}</span></div>`).join('')}
       </div>
     </div>
 
@@ -1816,11 +1819,19 @@ function renderDashboard(el){
       </tbody></table></div>
     </div>
 
-    ${rec.length?`<div class="card"><h2 style="margin:0 0 12px;font-size:1rem">Recent Research Runs</h2><div class="g3">${rec.slice(0,6).map(r=>`<button type="button" class="card card-click" style="background:var(--bg2);padding:12px" onclick="selectSym('${esc(r.symbol)}').then(()=>setTab('debate'))"><div style="display:flex;justify-content:space-between"><strong>${esc(r.symbol)}</strong><span class="badge ${r.overall_stance==='Constructive'?'bg-g':r.overall_stance==='Cautious'?'bg-r':'bg-a'}">${esc(r.overall_stance)}</span></div><div class="muted" style="font-size:.78rem;margin-top:6px">4W Prob: <strong>${r.probability_outperform_pct}%</strong> • ${esc(r.created_at.slice(0,16).replace('T',' '))}</div></button>`).join('')}</div></div>`:''}`;
+    ${rec.length?`<div class="card"><h2 style="margin:0 0 12px;font-size:1rem">Recent Research Runs</h2><div class="g3">${rec.slice(0,6).map(r=>`<button type="button" class="card card-click" style="background:var(--bg2);padding:12px" onclick="selectSym('${esc(r.symbol)}').then(()=>setTab('debate'))"><div style="display:flex;justify-content:space-between;align-items:center"><strong>${esc(r.symbol)}</strong><span class="badge ${r.overall_stance==='Constructive'?'bg-l-g':r.overall_stance==='Cautious'?'bg-l-r':'bg-l-sky'}">${esc(r.overall_stance)}</span></div><div class="muted" style="font-size:.78rem;margin-top:6px">4W Prob: <strong>${r.probability_outperform_pct}%</strong> • ${esc(r.created_at.slice(0,16).replace('T',' '))}</div></button>`).join('')}</div></div>`:''}`;
   if(wl.length){
+    const avgChg = Number((wl.reduce((a,b)=>a+b.change_percent,0)/wl.length).toFixed(2));
     S.charts.push(new Chart(document.getElementById('pulseChart'), {
-      type:'bar', data:{labels:wl.map(w=>w.symbol.replace('.NS','')), datasets:[{data:wl.map(w=>w.change_percent), backgroundColor:wl.map(w=>w.change_percent>=0?'rgba(16,185,129,.8)':'rgba(239,68,68,.8)'), borderRadius:5}]},
-      options:{indexAxis:'y', plugins:{legend:{display:false}}, scales:{x:{ticks:{color:'#CBD5E1'}}, y:{ticks:{color:'#F8FAFC'}}}}
+      type:'bar',
+      data:{
+        labels:wl.map(w=>w.symbol.replace('.NS','')),
+        datasets:[
+          {type:'bar', label:'Daily Change %', data:wl.map(w=>w.change_percent), backgroundColor:wl.map(w=>w.change_percent>=0?'rgba(16,185,129,.78)':'rgba(239,68,68,.78)'), borderRadius:6, barThickness:26, order:2},
+          {type:'line', label:`Watchlist Avg (${avgChg}%)`, data:wl.map(()=>avgChg), borderColor:'#93C5FD', borderDash:[5,5], pointRadius:0, fill:false, order:1}
+        ]
+      },
+      options:{plugins:{legend:{labels:{color:'#CBD5E1'}}}, scales:{x:{ticks:{color:'#F8FAFC'}}, y:{ticks:{color:'#CBD5E1'}, grid:{color:'rgba(255,255,255,0.06)'}}}}
     }));
   }
 }
@@ -1954,6 +1965,10 @@ function renderEvidence(el){
 function renderPortfolio(el){
   const p = S.portfolio; if(!p) return;
   el.innerHTML = `
+    <div class="disclaimer" role="note">
+      <span><strong>Paper Trading &amp; Research Disclaimer:</strong> Simulated portfolio only — no real money, no brokerage execution, no guaranteed returns.</span>
+      <span class="muted">Educational Simulation</span>
+    </div>
     <h1 style="margin:0 0 14px;font-size:1.3rem">Simulated Paper Portfolio &amp; Risk Controls</h1>
     <div class="g4" style="margin-bottom:16px">
       <div class="card"><div class="lbl">Portfolio Value</div><div class="val">₹${p.total_value_inr.toLocaleString('en-IN')}</div><div class="muted" style="font-size:.75rem">Holdings: ${p.holdings.length}</div></div>
