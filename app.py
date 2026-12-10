@@ -1739,8 +1739,6 @@ INDEX_HTML = """<!doctype html>
           <div id="searchDrop" class="dropdown" role="listbox" aria-label="Company search results"></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <span id="activeBadge" class="badge bg-b">RELIANCE.NS</span>
-          <span id="aiBadge" class="badge bg-p">Loading...</span>
           <div class="notif-wrap">
             <button type="button" class="btn" aria-label="Toggle alerts and notifications" aria-expanded="false" id="notifBtn" onclick="toggleNotifs()">Alerts <span id="notifCount" class="badge bg-a" style="margin-left:4px">0</span></button>
             <div id="notifPanel" class="notif-panel" role="region" aria-label="Notifications"></div>
@@ -1832,7 +1830,6 @@ async function selectSym(sym){
   S.symbol = sym;
   document.getElementById('searchDrop').style.display='none';
   document.getElementById('searchInput').value='';
-  document.getElementById('activeBadge').textContent = sym;
   await loadResearch(sym, false);
 }
 
@@ -1856,7 +1853,6 @@ async function init(){
   renderTabs();
   try{
     const [h, ov, pf, fc, se] = await Promise.all([api('/health'), api('/market/overview'), api('/portfolio'), api('/forecasts/history'), api('/security/events')]);
-    document.getElementById('aiBadge').textContent = h.ai_mode==='gemini_llm' ? 'Gemini Live' : 'Evidence AI';
     S.overview=ov; S.portfolio=pf; S.forecasts=fc.forecasts||[]; S.events=se.events||[];
     await loadResearch(S.symbol, false);
   }catch(err){
@@ -1985,7 +1981,7 @@ function renderDebate(el){
         <div class="acc" style="margin-bottom:0"><button type="button" class="acc-btn" aria-expanded="false" onclick="const d=this.nextElementSibling;const o=d.style.display==='none';d.style.display=o?'block':'none';this.setAttribute('aria-expanded',o)"><span>Highlighted Agent Disagreements</span><span>▼</span></button>
           <div style="display:none;margin-top:8px;font-size:.82rem"><span class="green"><strong>Bullish:</strong> ${esc(bull?.stance||'')}</span><br><span class="red"><strong>Bearish:</strong> ${esc(bear?.stance||'')}</span></div></div>
       </div>
-      <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Agent Conviction Comparison (%)</h2><span class="badge bg-p">${esc(j.execution_mode)}</span></div><canvas id="convChart" role="img" aria-label="Agent conviction comparison bar chart"></canvas></div>
+      <div class="card"><div class="ch"><h2 style="margin:0;font-size:1.05rem">Agent Conviction Comparison (%)</h2></div><canvas id="convChart" role="img" aria-label="Agent conviction comparison bar chart"></canvas></div>
     </div>
     <div id="citBox" style="display:none;margin-bottom:16px" class="card" role="region" aria-label="Inline Citation Inspector"></div>
     <div class="ch"><h2 style="margin:0;font-size:1.05rem">Independent Analyst Cards</h2><div class="pills" role="group" aria-label="Filter analysts">${[['all','All 3'],['bullish','Bullish'],['bearish','Bearish'],['technical','Technical']].map(([id,l])=>`<button type="button" class="pill ${S.agentFilter===id?'active':''}" onclick="S.agentFilter='${id}';render()">${l}</button>`).join('')}</div></div>
