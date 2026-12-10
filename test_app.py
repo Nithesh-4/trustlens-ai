@@ -9,8 +9,13 @@ from app import (
     PortfolioTradeRequest,
     RiskLimits,
     ShockLabRequest,
+    SignInRequest,
+    SignUpRequest,
     _verify_evidence_record,
     add_security_headers,
+    api_auth_me,
+    api_auth_signin,
+    api_auth_signup,
     api_evaluate_forecast,
     api_forecast_history,
     api_market_overview,
@@ -21,7 +26,9 @@ from app import (
     api_shock_lab_run,
     api_update_risk_limits,
     get_conn,
+    get_optional_user,
     health_check,
+    require_auth,
     serve_ui,
     validate_symbol,
 )
@@ -174,3 +181,34 @@ def test_security_headers_middleware():
         coro.send(None)
     except StopIteration:
         pass
+
+
+def test_authentication_signup_signin_and_me():
+    with get_conn() as conn:
+        conn.execute("DELETE FROM users WHERE email = 'alice@example.com'")
+
+    signup_res = api_auth_signup(SignUpRequest(name="Alice", email="alice@example.com", password="secret123"))
+    assert signup_res["token"]
+    assert signup_res["user"]["email"] == "alice@example.com"
+
+    # Duplicate signup rejected
+    with pytest.raises(HTTPException) as dup_exc:
+        api_auth_signup(SignUpRequest(name="Alice", email="alice@example.com", password="secret123"))
+    assert dup_exc.value.status_code == 409
+
+    # Wrong password rejected
+    with pytest.raises(HTTPException) as bad_pw:
+        api_auth_signin(SignInRequest(email="alice@example.com", password="wrongpassword"))
+    assert bad_pw.value.status_code == 401
+
+    # Valid signin succeeds
+    signin_res = api_auth_signin(SignInRequest(email="alice@example.com", password="secret123"))
+    token = signin_res["token"]
+    user = get_optional_user(f"Bearer {token}")
+    assert user is not None
+    assert api_auth_me(user)["authenticated"] is True
+
+    # Missing/invalid token rejected on require_auth
+    with pytest.raises(HTTPException) as unauth:
+        require_auth(get_optional_user("Bearer invalid.token"))
+    assert unauth.value.status_code == 401

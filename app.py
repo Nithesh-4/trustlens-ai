@@ -2,12 +2,14 @@
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import math
 import operator
 import os
 import re
+import secrets
 import socket
 import sqlite3
 import threading
@@ -22,7 +24,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from langgraph.graph import END, START, StateGraph
@@ -52,6 +54,7 @@ except OSError:
 
 DB_PATH = DATA_DIR / "trustlens.db"
 PORTFOLIO_ID = "default-paper-portfolio"
+AUTH_SECRET = os.getenv("AUTH_SECRET", "").strip()
 EDUCATIONAL_DISCLAIMER = (
     "Educational & Research Use Only: TrustLens AI provides simulated paper-portfolio "
     "tools and evidence-based AI research for Indian equities (NSE/BSE). This is not "
@@ -368,6 +371,23 @@ class PortfolioState(BaseModel):
     disclaimer: str
 
 
+class SignUpRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    email: str = Field(min_length=5, max_length=120)
+    password: str = Field(min_length=6, max_length=128)
+
+
+class SignInRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=120)
+    password: str = Field(min_length=6, max_length=128)
+
+
+class AuthUser(BaseModel):
+    user_id: str
+    name: str
+    email: str
+
+
 # ---------------------------------------------------------------------------
 # SQLite Database Layer
 # ---------------------------------------------------------------------------
@@ -434,6 +454,17 @@ def init_db() -> None:
                 reason TEXT NOT NULL,
                 timestamp TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS analysis_history (
                 run_id TEXT PRIMARY KEY,
                 symbol TEXT NOT NULL,
@@ -460,6 +491,98 @@ def init_db() -> None:
                     _now_iso(),
                 ),
             )
+
+
+def _ensure_portfolio(portfolio_id: str, owner_name: str = "TrustLens Simulated Paper Portfolio") -> None:
+    """Create a simulated paper portfolio if it does not exist yet."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT portfolio_id FROM portfolios WHERE portfolio_id = ?", (portfolio_id,)).fetchone()
+        if not row:
+            conn.execute(
+                """
+                INSERT INTO portfolios (portfolio_id, name, initial_capital_inr, cash_inr, peak_value_inr, risk_limits_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    portfolio_id,
+                    owner_name,
+                    1000000.0,
+                    1000000.0,
+                    1000000.0,
+                    json.dumps({"max_company_allocation_pct": 10.0, "max_sector_allocation_pct": 30.0, "max_drawdown_pct": 10.0}),
+                    _now_iso(),
+                ),
+            )
+
+
+def _get_auth_secret() -> str:
+    """Return AUTH_SECRET from env or persist a generated secret in SQLite."""
+    global AUTH_SECRET
+    if AUTH_SECRET:
+        return AUTH_SECRET
+    with get_conn() as conn:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = 'auth_secret'").fetchone()
+        if row:
+            AUTH_SECRET = row["value"]
+            return AUTH_SECRET
+        AUTH_SECRET = secrets.token_hex(32)
+        conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_secret', ?)", (AUTH_SECRET,))
+        return AUTH_SECRET
+
+
+def _hash_password(password: str) -> str:
+    """Hash password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return f"{salt}${dk.hex()}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    """Verify password against stored salt$hash using constant-time comparison."""
+    try:
+        salt, expected = stored_hash.split("$", 1)
+    except ValueError:
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return hmac.compare_digest(dk.hex(), expected)
+
+
+def _create_token(user_id: str, email: str, name: str) -> str:
+    """Create a signed HMAC-SHA256 session token valid for 7 days."""
+    payload = {"sub": user_id, "email": email, "name": name, "exp": int(time.time()) + 7 * 86400}
+    raw = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii").rstrip("=")
+    sig = hmac.new(_get_auth_secret().encode("utf-8"), raw.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{raw}.{sig}"
+
+
+def _decode_token(token: str) -> Optional[AuthUser]:
+    """Verify HMAC signature and expiry of a session token."""
+    try:
+        raw, sig = token.split(".", 1)
+        expected = hmac.new(_get_auth_secret().encode("utf-8"), raw.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        padded = raw + "=" * (-len(raw) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return AuthUser(user_id=payload["sub"], email=payload["email"], name=payload["name"])
+    except Exception:
+        return None
+
+
+def get_optional_user(authorization: Optional[str] = Header(default=None)) -> Optional[AuthUser]:
+    """Extract authenticated user from Bearer token if present."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    return _decode_token(authorization.split(" ", 1)[1].strip())
+
+
+def require_auth(user: Optional[AuthUser] = Depends(get_optional_user)) -> AuthUser:
+    """Require a valid Bearer token for protected endpoints."""
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
+    return user
 
 
 def save_research_run(run_id: str, symbol: str, trigger_type: str, bundle_dict: Dict[str, Any]) -> None:
@@ -1358,13 +1481,15 @@ def generate_forecast(symbol: str, company: CompanyInfo, mkt: MarketDataSnapshot
     )
 
 
-def get_portfolio_state() -> PortfolioState:
+def get_portfolio_state(portfolio_id: str = PORTFOLIO_ID) -> PortfolioState:
+    """Compute current portfolio value, holdings, sector exposure, drawdown, and risk alerts."""
+    _ensure_portfolio(portfolio_id)
     with get_conn() as conn:
-        p_row = conn.execute("SELECT * FROM portfolios WHERE portfolio_id = ?", (PORTFOLIO_ID,)).fetchone()
+        p_row = conn.execute("SELECT * FROM portfolios WHERE portfolio_id = ?", (portfolio_id,)).fetchone()
         limits = RiskLimits(**json.loads(p_row["risk_limits_json"]))
         cash_inr, initial_cap, peak_val = float(p_row["cash_inr"]), float(p_row["initial_capital_inr"]), float(p_row["peak_value_inr"])
-        h_rows = conn.execute("SELECT * FROM portfolio_holdings WHERE portfolio_id = ?", (PORTFOLIO_ID,)).fetchall()
-        t_rows = conn.execute("SELECT * FROM portfolio_transactions WHERE portfolio_id = ? ORDER BY timestamp DESC LIMIT 25", (PORTFOLIO_ID,)).fetchall()
+        h_rows = conn.execute("SELECT * FROM portfolio_holdings WHERE portfolio_id = ?", (portfolio_id,)).fetchall()
+        t_rows = conn.execute("SELECT * FROM portfolio_transactions WHERE portfolio_id = ? ORDER BY timestamp DESC LIMIT 25", (portfolio_id,)).fetchall()
 
     raw_h, invested = [], 0.0
     for r in h_rows:
@@ -1378,7 +1503,7 @@ def get_portfolio_state() -> PortfolioState:
     if total_val > peak_val:
         peak_val = total_val
         with get_conn() as conn:
-            conn.execute("UPDATE portfolios SET peak_value_inr = ? WHERE portfolio_id = ?", (peak_val, PORTFOLIO_ID))
+            conn.execute("UPDATE portfolios SET peak_value_inr = ? WHERE portfolio_id = ?", (peak_val, portfolio_id))
     dd_pct = round(((peak_val - total_val) / peak_val) * 100.0, 2) if peak_val > 0 else 0.0
 
     holdings, sec_exp, alerts = [], {}, []
@@ -1395,6 +1520,8 @@ def get_portfolio_state() -> PortfolioState:
         alerts.append(f"Drawdown alert: {dd_pct:.1f}% exceeds {limits.max_drawdown_pct:.1f}%.")
 
     return PortfolioState(
+        portfolio_id=portfolio_id,
+        name=p_row["name"],
         cash_inr=round(cash_inr, 2),
         invested_value_inr=round(invested, 2),
         total_value_inr=total_val,
@@ -1420,12 +1547,13 @@ def _record_tx(
     status: str,
     reason: str,
     timestamp: str,
+    portfolio_id: str = PORTFOLIO_ID,
 ) -> None:
     """Persist a simulated or blocked portfolio transaction."""
     with get_conn() as conn:
         conn.execute(
             "INSERT INTO portfolio_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (tx_id, PORTFOLIO_ID, symbol, action, amount, price, shares, status, reason, timestamp),
+            (tx_id, portfolio_id, symbol, action, amount, price, shares, status, reason, timestamp),
         )
 
 
@@ -1437,16 +1565,17 @@ def _reject_trade(
     shares: float,
     reason: str,
     now: str,
+    portfolio_id: str = PORTFOLIO_ID,
 ) -> Dict[str, Any]:
     """Log a blocked trade and return a uniform rejection payload."""
-    _record_tx(tx_id, sym, "BLOCKED", amt, price, shares, "blocked_risk_limit", reason, now)
-    return {"accepted": False, "message": reason, "portfolio": get_portfolio_state()}
+    _record_tx(tx_id, sym, "BLOCKED", amt, price, shares, "blocked_risk_limit", reason, now, portfolio_id)
+    return {"accepted": False, "message": reason, "portfolio": get_portfolio_state(portfolio_id)}
 
 
-def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
+def execute_paper_trade(req: PortfolioTradeRequest, portfolio_id: str = PORTFOLIO_ID) -> Dict[str, Any]:
     """Execute or deterministically block a simulated paper-portfolio trade."""
     sym = req.symbol.strip().upper()
-    state = get_portfolio_state()
+    state = get_portfolio_state(portfolio_id)
     mkt = fetch_market_data(sym)
     comp = get_company_info(sym)
     price = mkt.current_price
@@ -1461,12 +1590,12 @@ def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
                 tx_id, sym, amt, price, shares,
                 f"Blocked by max drawdown limit: drawdown {state.current_drawdown_pct:.1f}% "
                 f">= max {state.risk_limits.max_drawdown_pct:.1f}%.",
-                now,
+                now, portfolio_id,
             )
         if amt > state.cash_inr:
             return _reject_trade(
                 tx_id, sym, amt, price, shares,
-                f"Insufficient simulated cash (₹{state.cash_inr:,.2f} available).", now,
+                f"Insufficient simulated cash (₹{state.cash_inr:,.2f} available).", now, portfolio_id,
             )
         existing = next((h for h in state.holdings if h.symbol == sym), None)
         new_comp_pct = (((existing.market_value if existing else 0.0) + amt) / state.total_value_inr) * 100.0
@@ -1475,7 +1604,7 @@ def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
                 tx_id, sym, amt, price, shares,
                 f"Blocked by company position limit: {sym} would become {new_comp_pct:.1f}% "
                 f"(max {state.risk_limits.max_company_allocation_pct:.1f}%).",
-                now,
+                now, portfolio_id,
             )
         new_sec_pct = state.sector_exposure.get(comp.sector, 0.0) + (amt / state.total_value_inr) * 100.0
         if new_sec_pct > state.risk_limits.max_sector_allocation_pct:
@@ -1483,53 +1612,53 @@ def execute_paper_trade(req: PortfolioTradeRequest) -> Dict[str, Any]:
                 tx_id, sym, amt, price, shares,
                 f"Blocked by sector exposure limit: {comp.sector} would become {new_sec_pct:.1f}% "
                 f"(max {state.risk_limits.max_sector_allocation_pct:.1f}%).",
-                now,
+                now, portfolio_id,
             )
         with get_conn() as conn:
             conn.execute(
                 "UPDATE portfolios SET cash_inr = ?, updated_at = ? WHERE portfolio_id = ?",
-                (state.cash_inr - amt, now, PORTFOLIO_ID),
+                (state.cash_inr - amt, now, portfolio_id),
             )
             if existing:
                 tot_s = existing.shares + shares
                 new_avg = ((existing.shares * existing.avg_price) + amt) / tot_s
                 conn.execute(
                     "UPDATE portfolio_holdings SET shares = ?, avg_price = ?, updated_at = ? WHERE portfolio_id = ? AND symbol = ?",
-                    (tot_s, new_avg, now, PORTFOLIO_ID, sym),
+                    (tot_s, new_avg, now, portfolio_id, sym),
                 )
             else:
                 conn.execute(
                     "INSERT INTO portfolio_holdings VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (PORTFOLIO_ID, sym, comp.name, comp.sector, shares, price, now),
+                    (portfolio_id, sym, comp.name, comp.sector, shares, price, now),
                 )
         rsn = req.note or f"Simulated BUY {shares} shares of {sym} at ₹{price:,.2f}."
-        _record_tx(tx_id, sym, "BUY", amt, price, shares, "executed", rsn, now)
-        return {"accepted": True, "message": rsn, "portfolio": get_portfolio_state()}
+        _record_tx(tx_id, sym, "BUY", amt, price, shares, "executed", rsn, now, portfolio_id)
+        return {"accepted": True, "message": rsn, "portfolio": get_portfolio_state(portfolio_id)}
 
     existing = next((h for h in state.holdings if h.symbol == sym), None)
     if not existing:
-        return _reject_trade(tx_id, sym, amt, price, shares, f"No simulated holding found for {sym}.", now)
+        return _reject_trade(tx_id, sym, amt, price, shares, f"No simulated holding found for {sym}.", now, portfolio_id)
     sell_val = min(amt, existing.market_value)
     sell_s = round(sell_val / price, 4) if price > 0 else existing.shares
     rem_s = round(existing.shares - sell_s, 4)
     with get_conn() as conn:
         conn.execute(
             "UPDATE portfolios SET cash_inr = ?, updated_at = ? WHERE portfolio_id = ?",
-            (state.cash_inr + sell_val, now, PORTFOLIO_ID),
+            (state.cash_inr + sell_val, now, portfolio_id),
         )
         if rem_s <= 0.001:
             conn.execute(
                 "DELETE FROM portfolio_holdings WHERE portfolio_id = ? AND symbol = ?",
-                (PORTFOLIO_ID, sym),
+                (portfolio_id, sym),
             )
         else:
             conn.execute(
                 "UPDATE portfolio_holdings SET shares = ?, updated_at = ? WHERE portfolio_id = ? AND symbol = ?",
-                (rem_s, now, PORTFOLIO_ID, sym),
+                (rem_s, now, portfolio_id, sym),
             )
     rsn = req.note or f"Simulated SELL {sell_s} shares of {sym} at ₹{price:,.2f}."
-    _record_tx(tx_id, sym, "SELL", sell_val, price, sell_s, "executed", rsn, now)
-    return {"accepted": True, "message": rsn, "portfolio": get_portfolio_state()}
+    _record_tx(tx_id, sym, "SELL", sell_val, price, sell_s, "executed", rsn, now, portfolio_id)
+    return {"accepted": True, "message": rsn, "portfolio": get_portfolio_state(portfolio_id)}
 
 
 # ---------------------------------------------------------------------------
@@ -1705,6 +1834,9 @@ INDEX_HTML = """<!doctype html>
     .b-err{background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.35);color:#FECACA}
     .b-ok{background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.35);color:#D1FAE5}
     .backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:55}
+    .modal-back{display:none;position:fixed;inset:0;background:rgba(6,10,19,.78);backdrop-filter:blur(4px);z-index:120;align-items:center;justify-content:center;padding:16px}
+    .modal-back.open{display:flex}
+    .modal-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;width:100%;max-width:400px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
 
     @media(max-width:900px){
       .sidebar{transform:translateX(-100%)}
@@ -1752,12 +1884,43 @@ INDEX_HTML = """<!doctype html>
             </button>
             <div id="notifPanel" class="notif-panel" role="region" aria-label="Notifications"></div>
           </div>
+          <div id="authArea" style="display:flex;gap:8px;align-items:center"></div>
         </div>
       </header>
 
       <main id="main-content" class="main" role="main" tabindex="-1">
         <div id="content" role="tabpanel" aria-live="polite">Loading TrustLens AI...</div>
       </main>
+    </div>
+  </div>
+
+  <div id="authModal" class="modal-back" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="modal-card">
+      <div class="ch" style="margin-bottom:14px">
+        <h2 id="authTitle" style="margin:0;font-size:1.15rem">Sign In to TrustLens AI</h2>
+        <button type="button" class="btn" style="padding:4px 9px" aria-label="Close authentication modal" onclick="closeAuthModal()">✕</button>
+      </div>
+      <div class="pills" style="width:100%;margin-bottom:14px">
+        <button type="button" id="tabSignIn" class="pill active" style="flex:1" onclick="switchAuthMode('signin')">Sign In</button>
+        <button type="button" id="tabSignUp" class="pill" style="flex:1" onclick="switchAuthMode('signup')">Sign Up</button>
+      </div>
+      <div id="authErr" role="alert"></div>
+      <form onsubmit="submitAuth(event)">
+        <div id="authNameWrap" style="display:none;margin-bottom:10px">
+          <label for="authName" class="lbl">Full Name</label>
+          <input id="authName" class="input" type="text" placeholder="e.g. Nithesh Kumar" />
+        </div>
+        <div style="margin-bottom:10px">
+          <label for="authEmail" class="lbl">Email Address</label>
+          <input id="authEmail" class="input" type="email" required placeholder="you@example.com" />
+        </div>
+        <div style="margin-bottom:14px">
+          <label for="authPass" class="lbl">Password (min 6 chars)</label>
+          <input id="authPass" class="input" type="password" required minlength="6" placeholder="••••••••" />
+        </div>
+        <button type="submit" id="authSubmitBtn" class="btn btn-p" style="width:100%;margin-bottom:8px">Sign In</button>
+        <button type="button" class="btn" style="width:100%" onclick="closeAuthModal()">Continue as Guest</button>
+      </form>
     </div>
   </div>
 
@@ -1774,11 +1937,72 @@ const TABS = [
 let S = {
   tab:'dashboard', symbol:'RELIANCE.NS', overview:null, research:null, portfolio:null,
   forecasts:[], events:[], rangeDays:90, sma:true, newsFilter:'all',
-  agentFilter:'all', driverTab:'positive', evFilter:'all', evQuery:'', shockRes:null, charts:[], agentStatus:'completed', lastSeenAlerts:''
+  agentFilter:'all', driverTab:'positive', evFilter:'all', evQuery:'', shockRes:null, charts:[], agentStatus:'completed', lastSeenAlerts:'',
+  token: localStorage.getItem('tl_token') || '', user: null, authMode: 'signin'
 };
 
 function esc(v){ return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
-async function api(url, opts){ const r = await fetch('/api'+url, opts); if(!r.ok) throw new Error(await r.text() || ('HTTP '+r.status)); return r.json(); }
+async function api(url, opts={}){
+  const headers = Object.assign({}, opts.headers || {});
+  if(S.token) headers['Authorization'] = 'Bearer ' + S.token;
+  const r = await fetch('/api'+url, Object.assign({}, opts, {headers}));
+  if(!r.ok) throw new Error(await r.text() || ('HTTP '+r.status));
+  return r.json();
+}
+function renderAuthArea(){
+  const el = document.getElementById('authArea');
+  if(!el) return;
+  el.innerHTML = S.user
+    ? `<span class="badge bg-b">${esc(S.user.name)}</span><button type="button" class="btn" style="padding:6px 10px;font-size:.78rem" onclick="signOut()">Sign Out</button>`
+    : `<button type="button" class="btn btn-p" style="padding:6px 12px;font-size:.8rem" onclick="openAuthModal('signin')">Sign In</button>`;
+}
+function openAuthModal(mode='signin'){
+  switchAuthMode(mode);
+  document.getElementById('authErr').innerHTML='';
+  document.getElementById('authModal').classList.add('open');
+}
+function closeAuthModal(){ document.getElementById('authModal').classList.remove('open'); }
+function switchAuthMode(mode){
+  S.authMode = mode;
+  document.getElementById('authTitle').textContent = mode==='signup' ? 'Create TrustLens Account' : 'Sign In to TrustLens AI';
+  document.getElementById('authSubmitBtn').textContent = mode==='signup' ? 'Create Account' : 'Sign In';
+  document.getElementById('authNameWrap').style.display = mode==='signup' ? 'block' : 'none';
+  document.getElementById('authName').required = (mode==='signup');
+  document.getElementById('tabSignIn').classList.toggle('active', mode==='signin');
+  document.getElementById('tabSignUp').classList.toggle('active', mode==='signup');
+}
+async function submitAuth(e){
+  e.preventDefault();
+  const errEl = document.getElementById('authErr');
+  errEl.innerHTML = '';
+  try{
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPass').value;
+    const payload = S.authMode==='signup'
+      ? {name: document.getElementById('authName').value.trim(), email, password}
+      : {email, password};
+    const res = await api(S.authMode==='signup' ? '/auth/signup' : '/auth/signin', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    S.token = res.token; S.user = res.user;
+    localStorage.setItem('tl_token', res.token);
+    renderAuthArea();
+    closeAuthModal();
+    S.portfolio = await api('/portfolio');
+    render();
+  }catch(err){
+    let msg = err.message;
+    try{ msg = JSON.parse(msg).detail || msg; }catch{}
+    errEl.innerHTML = `<div class="banner b-err" style="margin-bottom:10px">${esc(msg)}</div>`;
+  }
+}
+async function signOut(){
+  S.token = ''; S.user = null;
+  localStorage.removeItem('tl_token');
+  renderAuthArea();
+  S.portfolio = await api('/portfolio');
+  render();
+}
 function clearCharts(){ S.charts.forEach(c=>c.destroy()); S.charts=[]; }
 function toggleNav(open){
   document.getElementById('sidebar').classList.toggle('open', open);
@@ -1798,6 +2022,7 @@ document.addEventListener('keydown', (e)=>{
     const drop=document.getElementById('searchDrop'); if(drop){ drop.style.display='none'; document.getElementById('searchInput').setAttribute('aria-expanded','false'); }
     const np=document.getElementById('notifPanel'); if(np){ np.style.display='none'; document.getElementById('notifBtn').setAttribute('aria-expanded','false'); }
     const cit=document.getElementById('citBox'); if(cit) cit.style.display='none';
+    closeAuthModal();
     toggleNav(false);
   }
 });
@@ -1868,6 +2093,12 @@ async function loadResearch(sym, refresh){
 
 async function init(){
   renderTabs();
+  if(S.token){
+    try{ const me = await api('/auth/me'); S.user = me.user; }
+    catch{ S.token=''; localStorage.removeItem('tl_token'); }
+  }
+  renderAuthArea();
+  if(!S.user) openAuthModal('signin');
   try{
     const [h, ov, pf, fc, se] = await Promise.all([api('/health'), api('/market/overview'), api('/portfolio'), api('/forecasts/history'), api('/security/events')]);
     S.overview=ov; S.portfolio=pf; S.forecasts=fc.forecasts||[]; S.events=se.events||[];
@@ -2283,19 +2514,69 @@ async def api_shock_lab_upload(symbol: str = Form(...), title: str = Form(...), 
     return run_shock_lab(req).model_dump()
 
 
+def _portfolio_id_for_user(user: Optional[AuthUser]) -> str:
+    return f"portfolio:{user.user_id}" if user else PORTFOLIO_ID
+
+
+@app.post("/api/auth/signup")
+def api_auth_signup(req: SignUpRequest):
+    """Register a new user account with PBKDF2-hashed password and return a signed token."""
+    email = req.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    user_id = f"USR-{uuid.uuid4().hex[:10].upper()}"
+    pw_hash = _hash_password(req.password)
+    now = _now_iso()
+    with get_conn() as conn:
+        existing = conn.execute("SELECT user_id FROM users WHERE email = ?", (email,)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        conn.execute(
+            "INSERT INTO users (user_id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, req.name.strip(), email, pw_hash, now),
+        )
+    _ensure_portfolio(f"portfolio:{user_id}", f"{req.name.strip()}'s Paper Portfolio")
+    token = _create_token(user_id, email, req.name.strip())
+    return {"token": token, "user": {"user_id": user_id, "name": req.name.strip(), "email": email}}
+
+
+@app.post("/api/auth/signin")
+def api_auth_signin(req: SignInRequest):
+    """Authenticate an existing user and return a signed session token."""
+    email = req.email.strip().lower()
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    if not row or not _verify_password(req.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    token = _create_token(row["user_id"], row["email"], row["name"])
+    return {"token": token, "user": {"user_id": row["user_id"], "name": row["name"], "email": row["email"]}}
+
+
+@app.get("/api/auth/me")
+def api_auth_me(user: AuthUser = Depends(require_auth)):
+    """Return the currently authenticated user profile."""
+    return {"authenticated": True, "user": user.model_dump()}
+
+
 @app.get("/api/portfolio")
-def api_get_portfolio():
-    return get_portfolio_state().model_dump()
+def api_get_portfolio(user: Optional[AuthUser] = Depends(get_optional_user)):
+    """Return simulated paper portfolio state for the current user or default workspace."""
+    return get_portfolio_state(_portfolio_id_for_user(user)).model_dump()
 
 
 @app.post("/api/portfolio/trade")
-def api_portfolio_trade(req: PortfolioTradeRequest):
-    res = execute_paper_trade(req)
+def api_portfolio_trade(req: PortfolioTradeRequest, user: Optional[AuthUser] = Depends(get_optional_user)):
+    """Execute or block a simulated paper trade for the current user or default workspace."""
+    pid = _portfolio_id_for_user(user)
+    res = execute_paper_trade(req, pid)
     return {"accepted": res["accepted"], "message": res["message"], "portfolio": res["portfolio"].model_dump()}
 
 
 @app.put("/api/portfolio/risk-limits")
-def api_update_risk_limits(limits: RiskLimits):
+def api_update_risk_limits(limits: RiskLimits, user: Optional[AuthUser] = Depends(get_optional_user)):
+    """Update risk limits for the current user's simulated paper portfolio."""
+    pid = _portfolio_id_for_user(user)
+    _ensure_portfolio(pid)
     with get_conn() as conn:
-        conn.execute("UPDATE portfolios SET risk_limits_json = ?, updated_at = ? WHERE portfolio_id = ?", (limits.model_dump_json(), _now_iso(), PORTFOLIO_ID))
-    return get_portfolio_state().model_dump()
+        conn.execute("UPDATE portfolios SET risk_limits_json = ?, updated_at = ? WHERE portfolio_id = ?", (limits.model_dump_json(), _now_iso(), pid))
+    return get_portfolio_state(pid).model_dump()
