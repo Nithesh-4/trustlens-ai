@@ -1654,6 +1654,7 @@ INDEX_HTML = """<!doctype html>
     .drop-item:hover{background:var(--surface2)}
 
     .notif-wrap{position:relative}
+    .notif-dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:#7DD3FC;border:1.5px solid var(--bg2);display:none}
     .notif-panel{position:absolute;right:0;top:100%;margin-top:6px;width:330px;max-width:90vw;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;z-index:90;display:none;box-shadow:0 12px 30px rgba(0,0,0,.45)}
     .main{padding:20px 24px 48px;max-width:1320px;width:100%;margin:0 auto}
     .disclaimer{background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);color:#DBEAFE;padding:8px 14px;border-radius:8px;font-size:.8rem;margin-bottom:18px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
@@ -1740,8 +1741,9 @@ INDEX_HTML = """<!doctype html>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div class="notif-wrap">
-            <button type="button" class="btn" style="display:inline-flex;align-items:center;justify-content:center;padding:8px 10px" aria-label="Toggle alerts and notifications" aria-expanded="false" id="notifBtn" onclick="toggleNotifs()">
+            <button type="button" class="btn" style="position:relative;display:inline-flex;align-items:center;justify-content:center;padding:8px 10px" aria-label="Toggle alerts and notifications" aria-expanded="false" id="notifBtn" onclick="toggleNotifs()">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.91V4a1 1 0 1 0-2 0v1.09A6 6 0 0 0 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+              <span id="notifDot" class="notif-dot" aria-hidden="true"></span>
             </button>
             <div id="notifPanel" class="notif-panel" role="region" aria-label="Notifications"></div>
           </div>
@@ -1767,7 +1769,7 @@ const TABS = [
 let S = {
   tab:'dashboard', symbol:'RELIANCE.NS', overview:null, research:null, portfolio:null,
   forecasts:[], events:[], rangeDays:90, sma:true, newsFilter:'all',
-  agentFilter:'all', driverTab:'positive', evFilter:'all', evQuery:'', shockRes:null, charts:[], agentStatus:'completed'
+  agentFilter:'all', driverTab:'positive', evFilter:'all', evQuery:'', shockRes:null, charts:[], agentStatus:'completed', lastSeenAlerts:''
 };
 
 function esc(v){ return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
@@ -1805,6 +1807,9 @@ function buildAlerts(){
 }
 function renderNotifs(){
   const alerts = buildAlerts();
+  const sig = alerts.map(a=>a.type+':'+a.msg).join('|');
+  const dot = document.getElementById('notifDot');
+  if(dot) dot.style.display = (alerts.length && sig !== S.lastSeenAlerts) ? 'block' : 'none';
   document.getElementById('notifPanel').innerHTML = `<div style="font-weight:700;margin-bottom:8px">Research &amp; Risk Alerts</div>` +
     (alerts.length ? alerts.map(a=>`<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:.8rem"><span class="badge ${a.cls}">${esc(a.type)}</span><div style="margin-top:4px">${esc(a.msg)}</div></div>`).join('') : '<div class="muted" style="font-size:.8rem">No active alerts.</div>');
 }
@@ -1813,6 +1818,12 @@ function toggleNotifs(){
   const open = p.style.display !== 'block';
   p.style.display = open ? 'block' : 'none';
   document.getElementById('notifBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open){
+    const alerts = buildAlerts();
+    S.lastSeenAlerts = alerts.map(a=>a.type+':'+a.msg).join('|');
+    const dot = document.getElementById('notifDot');
+    if(dot) dot.style.display = 'none';
+  }
 }
 
 async function onSearch(q){
