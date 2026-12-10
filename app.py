@@ -1919,7 +1919,10 @@ INDEX_HTML = """<!doctype html>
           <input id="authPass" class="input" type="password" required minlength="6" placeholder="••••••••" />
         </div>
         <button type="submit" id="authSubmitBtn" class="btn btn-p" style="width:100%;margin-bottom:8px">Sign In</button>
-        <button type="button" class="btn" style="width:100%" onclick="closeAuthModal()">Continue as Guest</button>
+        <button type="button" class="btn" style="width:100%;margin-bottom:12px" onclick="closeAuthModal()">Continue as Guest</button>
+        <p class="muted" style="margin:0;font-size:.73rem;line-height:1.45;text-align:center;border-top:1px solid var(--border);padding-top:10px">
+          This platform is intended for informational and educational purposes only, not financial or investment advice. Users should independently verify sources and exercise their own judgment before making decisions.
+        </p>
       </form>
     </div>
   </div>
