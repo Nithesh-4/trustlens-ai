@@ -1692,6 +1692,8 @@ INDEX_HTML = """<!doctype html>
     th{color:var(--muted2);font-size:.74rem;text-transform:uppercase}
     .acc{padding:10px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
     .acc-btn{width:100%;background:none;border:none;color:var(--text);display:flex;justify-content:space-between;align-items:center;cursor:pointer;text-align:left;font-family:inherit;font-size:.86rem;font-weight:600}
+    .acc-btn > span:last-child{display:inline-block;transition:transform .15s ease}
+    .acc-btn[aria-expanded="true"] > span:last-child{transform:rotate(180deg)}
     .banner{padding:10px 14px;border-radius:8px;font-size:.84rem;margin-bottom:14px}
     .b-warn{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);color:#FEF08A}
     .b-err{background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.35);color:#FECACA}
