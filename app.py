@@ -1650,6 +1650,10 @@ INDEX_HTML = """<!doctype html>
     .menu-btn{display:none;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;cursor:pointer}
     .search-wrap{position:relative;flex:1;max-width:440px;min-width:200px}
     .input{width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.86rem;font-family:inherit}
+    .auto-grow{resize:none;overflow:hidden;min-height:38px;line-height:1.45}
+    .file-input{color:var(--muted2);font-size:.83rem;font-family:inherit}
+    .file-input::file-selector-button{background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 12px;margin-right:10px;font-weight:600;font-size:.82rem;cursor:pointer;font-family:inherit}
+    .file-input::file-selector-button:hover{border-color:var(--blue);background:var(--surface)}
     .dropdown{position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-top:4px;max-height:260px;overflow-y:auto;z-index:80;display:none}
     .drop-item{width:100%;background:transparent;border:none;color:var(--text);padding:10px 12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);text-align:left;font-family:inherit}
     .drop-item:hover{background:var(--surface2)}
@@ -2110,17 +2114,23 @@ function renderShock(el){
     <div class="g3" style="margin-bottom:18px">${presets.map((p,i)=>`<button type="button" class="card card-click" onclick="usePreset(${i})"><div class="badge ${i===0?'bg-g':i===1?'bg-a':'bg-r'}" style="margin-bottom:8px">${esc(p[0])}</div><div class="muted" style="font-size:.82rem">${esc(p[1])}</div></button>`).join('')}</div>
     <div class="card" style="margin-bottom:18px">
       <div class="g2" style="margin-bottom:8px">
-        <div><label for="sTitle" class="lbl">Event Title</label><input id="sTitle" class="input" value="${esc(presets[0][2])}" /></div>
-        <div><label for="sSrc" class="lbl">Source Name</label><input id="sSrc" class="input" value="${esc(presets[0][3])}" /></div>
+        <div><label for="sTitle" class="lbl">Event Title</label><textarea id="sTitle" class="input auto-grow" rows="1" oninput="autoGrow(this)">${esc(presets[0][2])}</textarea></div>
+        <div><label for="sSrc" class="lbl">Source Name</label><textarea id="sSrc" class="input auto-grow" rows="1" oninput="autoGrow(this)">${esc(presets[0][3])}</textarea></div>
       </div>
       <label for="sBody" class="lbl">News / Event / Untrusted Document Content</label>
-      <textarea id="sBody" class="input" rows="4" style="margin-bottom:8px">${esc(presets[0][5])}</textarea>
+      <textarea id="sBody" class="input auto-grow" rows="2" style="margin-bottom:8px" oninput="autoGrow(this)">${esc(presets[0][5])}</textarea>
       <label for="sFile" class="lbl">Upload Test Document (.txt, .md, .json)</label>
-      <input id="sFile" type="file" accept=".txt,.md,.json" style="margin-bottom:12px;display:block" />
+      <input id="sFile" class="file-input" type="file" accept=".txt,.md,.json" style="margin-bottom:12px;display:block" />
       <button type="button" class="btn btn-p" onclick="runShock()">Run Security Check &amp; Re-evaluate Analysis</button>
     </div>
     <div id="shockOut" role="status" aria-live="polite">${S.shockRes?renderShockOut(S.shockRes):''}</div>`;
-  window.usePreset = (i)=>{ document.getElementById('sTitle').value=presets[i][2]; document.getElementById('sSrc').value=presets[i][3]; document.getElementById('sBody').value=presets[i][5]; };
+  window.autoGrow = (t)=>{ if(!t) return; t.style.height='auto'; t.style.height=t.scrollHeight+'px'; };
+  ['sTitle','sSrc','sBody'].forEach(id=>window.autoGrow(document.getElementById(id)));
+  window.usePreset = (i)=>{
+    const t=document.getElementById('sTitle'), s=document.getElementById('sSrc'), b=document.getElementById('sBody');
+    t.value=presets[i][2]; s.value=presets[i][3]; b.value=presets[i][5];
+    [t,s,b].forEach(window.autoGrow);
+  };
   window.runShock = async ()=>{
     document.getElementById('shockOut').innerHTML = '<div class="card"><span class="badge bg-p">Processing</span> Running security engine and re-evaluating 4 agents...</div>';
     try{
