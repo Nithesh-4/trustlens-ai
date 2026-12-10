@@ -2515,7 +2515,7 @@ async def api_shock_lab_upload(symbol: str = Form(...), title: str = Form(...), 
 
 
 def _portfolio_id_for_user(user: Optional[AuthUser]) -> str:
-    return f"portfolio:{user.user_id}" if user else PORTFOLIO_ID
+    return f"portfolio:{user.user_id}" if isinstance(user, AuthUser) else PORTFOLIO_ID
 
 
 @app.post("/api/auth/signup")
